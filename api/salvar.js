@@ -8,7 +8,7 @@
  * Protegido pela senha do site (middleware).
  * ------------------------------------------------------------------------- */
 import { salvarVistoria } from "./_core.js";
-import { autenticar } from "./_auth.js";
+import { autenticarReq } from "./_auth.js";
 
 function json(res, status, obj) {
   res.statusCode = status;
@@ -27,7 +27,7 @@ async function lerCorpo(req) {
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return json(res, 405, { erro: "use POST" });
-  const auth = autenticar(req.headers?.authorization, process.env);
+  const auth = await autenticarReq(req, process.env);
   if (!auth) return json(res, 401, { erro: "Autenticação necessária." });
   if (!auth.permitidos.includes('reguladores')) return json(res, 403, { erro: "Sem acesso à vistoria." });
   if (!String(req.headers?.['content-type'] || '').toLowerCase().startsWith('application/json')) return json(res, 415, { erro: 'Envie JSON.' });

@@ -1,4 +1,4 @@
-import { autenticar } from './_auth.js';
+import { autenticarReq } from './_auth.js';
 
 export const maxDuration = 60;
 const TIPOS = new Set(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg', 'audio/webm', 'audio/mp4', 'video/mp4']);
@@ -11,7 +11,7 @@ const corpo = async (req) => {
 };
 
 export default async function handler(req, res) {
-  const auth = autenticar(req.headers?.authorization, process.env);
+  const auth = await autenticarReq(req, process.env);
   if (!auth) return json(res, 401, { erro: 'Autenticação necessária.' });
   const { SUPABASE_URL: url, GEMINI_API_KEY: gemini } = process.env;
   const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
