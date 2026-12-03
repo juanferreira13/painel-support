@@ -448,40 +448,48 @@
     }
     // Filtro de múltipla seleção (caixas de seleção num popover). `arr` é o array do estado,
     // mutado no lugar; o primeiro par ["", "Todos"] é só o rótulo do "sem filtro".
-    function campoMulti(id, rotulo, pares, arr) {
+    // `aoAlterar` (opcional) roda a cada mudança, antes do aoMudar (ex.: Estado recompõe Cidade).
+    function campoMulti(id, rotulo, pares, arr, aoAlterar) {
       garantirEstiloMulti();
-      // O primeiro par é o rótulo "Todos/Todas" (sentinela "" ou "*"); o resto são opções reais.
-      // Status SGA tem "" como valor legítimo ("(não preenchido)") — por isso só descartamos o 1º.
-      const opcoes = pares.slice(1);
-      for (const k of arr) if (!opcoes.some(([v]) => v === k)) opcoes.push([k, k === "" ? "(não preenchido)" : k]);
       const lab = el("label", { class: "campo campo-multi" }, rotulo);
       const cx = el("div", { class: "multi" });
       const botao = el("button", { type: "button", class: "multi-botao", "aria-haspopup": "true", "aria-expanded": "false" });
       const pop = el("div", { class: "multi-pop", role: "group", "aria-label": rotulo });
       pop.hidden = true;
-      const caixas = [];
-      for (const [v, t] of opcoes) {
-        const cb = el("input", { type: "checkbox" }); cb.value = v; cb.checked = arr.includes(v);
-        cb.addEventListener("change", () => {
-          const i = arr.indexOf(v);
-          if (cb.checked && i < 0) arr.push(v); else if (!cb.checked && i >= 0) arr.splice(i, 1);
-          rotular(); aoMudar();
-        });
-        const ol = el("label", { class: "multi-opc" }); ol.append(cb, el("span", null, t));
-        caixas.push(cb); pop.append(ol);
-      }
+      const listaOpc = el("div", { class: "multi-lista" });
       const limparOpc = el("button", { type: "button", class: "multi-limpar" }, "Limpar");
-      limparOpc.addEventListener("click", () => { arr.length = 0; sincroniza(); aoMudar(); });
-      pop.append(limparOpc);
+      limparOpc.addEventListener("click", () => { arr.length = 0; sincroniza(); if (aoAlterar) aoAlterar(); aoMudar(); });
+      pop.append(listaOpc, limparOpc);
+      let caixas = [];
+      // Monta as caixas a partir dos pares. O 1º par é o rótulo "Todos/Todas" (sentinela "" ou "*");
+      // Status SGA tem "" como valor legítimo ("(não preenchido)") — por isso só descartamos o 1º.
+      function montar(novosPares) {
+        const opcoes = novosPares.slice(1);
+        for (const k of arr) if (!opcoes.some(([v]) => v === k)) opcoes.push([k, k === "" ? "(não preenchido)" : k]);
+        caixas = [];
+        const linhas = opcoes.map(([v, t]) => {
+          const cb = el("input", { type: "checkbox" }); cb.value = v; cb.checked = arr.includes(v); cb._rot = t;
+          cb.addEventListener("change", () => {
+            const i = arr.indexOf(v);
+            if (cb.checked && i < 0) arr.push(v); else if (!cb.checked && i >= 0) arr.splice(i, 1);
+            rotular(); if (aoAlterar) aoAlterar(); aoMudar();
+          });
+          const ol = el("label", { class: "multi-opc" }); ol.append(cb, el("span", null, t));
+          caixas.push(cb); return ol;
+        });
+        listaOpc.replaceChildren(...linhas);
+        rotular();
+      }
       function rotular() {
-        botao.textContent = arr.length === 0 ? "Todos" : arr.length === 1 ? (opcoes.find(([v]) => v === arr[0]) || [, arr[0]])[1] : `${arr.length} selecionados`;
+        const rotDe = (v) => { const c = caixas.find((cb) => cb.value === v); return c ? c._rot : v; };
+        botao.textContent = arr.length === 0 ? "Todos" : arr.length === 1 ? rotDe(arr[0]) : `${arr.length} selecionados`;
         botao.classList.toggle("ativo", arr.length > 0);
         botao.setAttribute("aria-label", `${rotulo}: ${arr.length === 0 ? "todos" : arr.length + " selecionados"}`);
       }
       function sincroniza() { for (const cb of caixas) cb.checked = arr.includes(cb.value); rotular(); }
-      const ctrl = { fechar: () => { pop.hidden = true; botao.setAttribute("aria-expanded", "false"); }, sincroniza };
+      const ctrl = { fechar: () => { pop.hidden = true; botao.setAttribute("aria-expanded", "false"); }, sincroniza, recompor: montar };
       botao.addEventListener("click", () => { const abrir = pop.hidden; fecharPopovers(ctrl); pop.hidden = !abrir; botao.setAttribute("aria-expanded", String(abrir)); });
-      rotular();
+      montar(pares);
       popovers.push(ctrl);
       estado._multi[id] = ctrl;
       cx.append(botao, pop); lab.append(cx); w.append(lab);
@@ -493,12 +501,24 @@
       inp.addEventListener("change", aoMudar);
       lab.append(inp); selects[id] = inp; w.append(lab);
     }
+    // Hierarquia Estado -> Cidade: as cidades oferecidas seguem a(s) UF(s) selecionada(s).
+    const cidadesDisponiveis = () => {
+      const base = temFil(estado.uf) ? dados.processos.filter((p) => casa(estado.uf, p.uf || "")) : dados.processos;
+      return [...new Set(base.map((p) => (p.cidade == null ? "" : String(p.cidade))).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    };
+    const paresCidade = () => [["", "Todas"], ...cidadesDisponiveis().map((c) => [c, c])];
+    const atualizarCidades = () => {
+      const disp = new Set(cidadesDisponiveis());
+      for (let i = estado.cidade.length - 1; i >= 0; i--) if (!disp.has(estado.cidade[i])) estado.cidade.splice(i, 1);
+      if (estado._multi.cidade) estado._multi.cidade.recompor(paresCidade());
+    };
+    estado._recomporCidades = atualizarCidades;   // usado pelo sincFiltros (cliques de gráfico na UF)
     if (cfg.modelo === "geral") {
       const distintos = (chave) => [...new Set(dados.processos.map((p) => p[chave]))];
       campoMulti("setor", "Setor", [["", "Todos"], ...(dados.listas.setores || []).map((s) => [s, s])], estado.setor);
       campoMulti("fsiga", "Status SIGA", [["*", "Todos"], ...distintos("statusSiga").filter(Boolean).sort().map((s) => [s, s])], estado.fsiga);
       campoMulti("fsga", "Status SGA", [["*", "Todos"], ...distintos("statusSga").sort().map((s) => [s, vazio(s)])], estado.fsga);
-      campoMulti("cidade", "Cidade", [["", "Todas"], ...distintos("cidade").filter(Boolean).sort((a, b) => String(a).localeCompare(String(b), "pt-BR")).map((s) => [s, s])], estado.cidade);
+      campoMulti("cidade", "Cidade", paresCidade(), estado.cidade);
     } else {
       const listaPessoas = dados.listas[cfg.pessoas] || [];
       campoMulti("pessoa", cfg.rotuloPessoa || cfg.rotulo.replace(/e?s$/, ""), [["", "Todos"], ...listaPessoas.map((p) => [p, p])], estado.pessoa);
@@ -509,7 +529,7 @@
         campoMulti("fsga", "Status SGA", [["*", "Todos"], ...distintos("statusSga").map((s) => [s, s === "" ? "(não preenchido)" : s])], estado.fsga);
         campoMulti("evento", "Evento", [["", "Todos"], ...distintos("evento").filter(Boolean).map((s) => [s, s])], estado.evento);
         campoMulti("cobertura", "Cobertura", [["", "Todas"], ...distintos("cobertura").filter(Boolean).map((s) => [s, s])], estado.cobertura);
-        campoMulti("cidade", "Cidade", [["", "Todas"], ...distintos("cidade").filter(Boolean).map((s) => [s, s])], estado.cidade);
+        campoMulti("cidade", "Cidade", paresCidade(), estado.cidade);
         campoMulti("cooperativa", "Cooperativa", [["", "Todas"], ...distintos("cooperativa").filter(Boolean).map((s) => [s, s])], estado.cooperativa);
         if (cfg.chave !== "consultores") campoMulti("consultor", "Consultor comercial", [["", "Todos"], ...distintos("consultor").filter(Boolean).map((s) => [s, s])], estado.consultor);
       } else if (cfg.modelo === "regulacao") {
@@ -517,13 +537,13 @@
         campoMulti("reguladorAnalista", "Reg. analista", [["", "Todos"], ...(dados.listas.reguladoresAnalistas || []).map((p) => [p, p])], estado.reguladorAnalista);
         campoMulti("fsiga", "Status SIGA", [["*", "Todos"], ...distintos("statusSiga").filter(Boolean).map((s) => [s, s])], estado.fsiga);
         campoMulti("fsga", "Status SGA", [["*", "Todos"], ...distintos("statusSga").map((s) => [s, s === "" ? "(não preenchido)" : s])], estado.fsga);
-        campoMulti("cidade", "Cidade", [["", "Todas"], ...distintos("cidade").filter(Boolean).map((s) => [s, s])], estado.cidade);
+        campoMulti("cidade", "Cidade", paresCidade(), estado.cidade);
       }
     }
     // filtros comuns: Estado + Tarefa + Período (data por dashboard)
     const distinto = (campo) => [...new Set(dados.processos.map((p) => (p[campo] == null ? "" : String(p[campo]))).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
     const ufs = distinto("uf");
-    if (ufs.length) campoMulti("uf", "Estado", [["", "Todos"], ...ufs.map((u) => [u, u])], estado.uf);
+    if (ufs.length) campoMulti("uf", "Estado", [["", "Todos"], ...ufs.map((u) => [u, u])], estado.uf, atualizarCidades);
     const tarefas = cfg.etapa
       ? [...new Set(dados.processos.map((p) => tarefaBI(p, cfg)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"))
       : distinto("tarefa");
@@ -997,6 +1017,7 @@
     function sincFiltros() {
       // Reflete no popover de cada filtro multivalorado o que os gráficos/matrizes mudaram no estado.
       if (!estado._multi) return;
+      if (estado._recomporCidades) estado._recomporCidades();   // mantém a hierarquia Estado -> Cidade
       for (const id in estado._multi) estado._multi[id].sincroniza();
     }
     atualizar();
