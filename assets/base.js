@@ -139,7 +139,7 @@
     const bruto = max / alvo, p = Math.pow(10, Math.floor(Math.log10(bruto || 1)));
     return [1, 2, 5, 10].map((k) => k * p).find((s) => s >= bruto) || p;
   }
-  function colunasMes(caixa, eixo, conta, rotuloDica) {
+  function colunasMes(caixa, eixo, conta, rotuloDica, aoClicar, ativa) {
     if (!eixo.length) { caixa.replaceChildren(el("div", { class: "vazio" }, "Sem dados para o período.")); return; }
     const W = Math.max(320, caixa.clientWidth || 640), H = 250, m = { t: 18, r: 8, b: 30, l: 44 };
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
@@ -156,10 +156,12 @@
     const maior = eixo.reduce((a, k) => ((conta.get(k) || 0) > (conta.get(a) || 0) ? k : a), eixo[0]);
     eixo.forEach((k, i) => {
       const v = conta.get(k) || 0, cx = m.l + faixa * i + faixa / 2, topo = y(v), alt = m.t + ph - topo, r = Math.min(4, alt, larg / 2);
-      const grupo = svg("g", { class: "mes", tabindex: "0", role: "img", "aria-label": `${mesRotulo(k)}: ${nf.format(v)}` });
+      const clicavel = aoClicar && v > 0;
+      const grupo = svg("g", { class: "mes" + (ativa && k === ativa ? " ativa" : ""), tabindex: "0", role: clicavel ? "button" : "img", "aria-label": `${mesRotulo(k)}: ${nf.format(v)}${clicavel ? ". Filtrar" : ""}` });
       if (v > 0) grupo.append(svg("path", { class: "coluna", d: `M${cx - larg / 2},${m.t + ph} V${topo + r} Q${cx - larg / 2},${topo} ${cx - larg / 2 + r},${topo} H${cx + larg / 2 - r} Q${cx + larg / 2},${topo} ${cx + larg / 2},${topo + r} V${m.t + ph} Z` }));
       grupo.append(svg("rect", { class: "alvo", x: m.l + faixa * i, y: m.t, width: faixa, height: ph }));
       comDica(grupo, () => [nf.format(v) + " eventos", rotuloDica ? rotuloDica(k, v) : [mesRotulo(k)]]);
+      if (clicavel) aoAtivar(grupo, () => aoClicar(k));
       g.append(grupo);
       if (i % cada === 0) g.append(svg("text", { x: cx, y: H - 10, "text-anchor": "middle" }, mesRotulo(k)));
       if ((k === maior || i === eixo.length - 1) && v > 0) g.append(svg("text", { class: "valor", x: cx, y: topo - 6, "text-anchor": "middle" }, nf.format(v)));

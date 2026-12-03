@@ -340,24 +340,58 @@
     corpo.replaceChildren(t);
   }
 
-  /* barras genéricas por campo. `limite` (sem ordemFixa) mostra o top N e agrupa o resto em "Outras". */
+  /* barras genéricas por campo. `limite` (sem ordemFixa) mostra o top N e agrupa o resto em "Outras".
+     Com estado+ativoChave, "Outras" vira clicável: expande o gráfico com todas as categorias
+     (cada uma clicável) e um "ver menos" para recolher. */
+  const SENT_OUTRAS = "\u0000OUTRAS";
   function barrasPorCampo(corpo, processos, campoFn, ordemFixa, aoClicar, estado, ativoChave, limite) {
     const n = new Map();
     for (const p of processos) { const k = campoFn(p); n.set(k, (n.get(k) || 0) + 1); }
-    let chaves = ordemFixa ? ordemFixa.slice() : [...n.keys()];
-    for (const k of n.keys()) if (!chaves.includes(k)) chaves.push(k);
-    let resto = 0;
-    if (limite && !ordemFixa && chaves.length > limite) {
-      chaves.sort((a, b) => (n.get(b) || 0) - (n.get(a) || 0) || String(a).localeCompare(String(b), "pt-BR"));
-      // mantém a chave ativa visível mesmo fora do top
-      const topo = chaves.slice(0, limite);
-      if (estado && estado[ativoChave] && !topo.includes(estado[ativoChave])) topo[limite - 1] = estado[ativoChave];
-      for (const k of chaves) if (!topo.includes(k)) resto += n.get(k) || 0;
-      chaves = topo;
+    const podeExpandir = !!(estado && ativoChave && limite && !ordemFixa);
+    function desenhar() {
+      let chaves = ordemFixa ? ordemFixa.slice() : [...n.keys()];
+      for (const k of n.keys()) if (!chaves.includes(k)) chaves.push(k);
+      const expandido = !!(podeExpandir && estado._expandir && estado._expandir[ativoChave]);
+      const agrupavel = limite && !ordemFixa && chaves.length > limite;
+      let resto = 0, restoN = 0;
+      if (agrupavel && !expandido) {
+        chaves.sort((a, b) => (n.get(b) || 0) - (n.get(a) || 0) || String(a).localeCompare(String(b), "pt-BR"));
+        // mantém a chave ativa visível mesmo fora do top
+        const topo = chaves.slice(0, limite);
+        if (estado && estado[ativoChave] && !topo.includes(estado[ativoChave])) topo[limite - 1] = estado[ativoChave];
+        for (const k of chaves) if (!topo.includes(k)) { resto += n.get(k) || 0; restoN++; }
+        chaves = topo;
+      }
+      const itens = chaves.map((k) => ({ chave: k, nome: k === "" ? "(não preenchido)" : k, valor: n.get(k) || 0, ativa: estado && estado[ativoChave] === k }));
+      if (resto) itens.push(podeExpandir ? { chave: SENT_OUTRAS, nome: `Outras (${restoN}) — clique para ver todas`, valor: resto } : { nome: "Outras", valor: resto });
+      else if (expandido && agrupavel) itens.push({ chave: SENT_OUTRAS, nome: "▲ ver menos", valor: 0 });
+      G.barras(corpo, itens, processos.length, podeExpandir ? manejar : aoClicar);
     }
-    const itens = chaves.map((k) => ({ chave: k, nome: k === "" ? "(não preenchido)" : k, valor: n.get(k) || 0, ativa: estado && estado[ativoChave] === k }));
-    if (resto) itens.push({ nome: "Outras", valor: resto });   // sem chave = não clicável
-    G.barras(corpo, itens, processos.length, aoClicar);
+    function manejar(chave) {
+      if (chave === SENT_OUTRAS) {
+        estado._expandir = estado._expandir || {};
+        estado._expandir[ativoChave] = !estado._expandir[ativoChave];
+        desenhar();
+        return;
+      }
+      if (aoClicar) aoClicar(chave);
+    }
+    desenhar();
+  }
+
+  /* detalhe de uma célula de matriz (vistorias/análises): lista os registros clicados */
+  function detalheRegistros(container, registros, titulo, rotData, limparFn) {
+    container.replaceChildren();
+    if (!registros.length) return;
+    const limpar = el("button", { class: "botao claro", type: "button" }, "Limpar seleção");
+    limpar.addEventListener("click", limparFn);
+    const tabela = el("table", { class: "dados" });
+    const cab = el("tr"); for (const c of ["Protocolo", rotData, "Regulador"]) cab.append(el("th", { scope: "col" }, c));
+    tabela.appendChild(el("thead")).append(cab);
+    const corpo = tabela.appendChild(el("tbody"));
+    for (const r of registros) { const tr = el("tr"); tr.append(el("td", null, r.protocolo), el("td", null, dataBr(r.data)), el("td", null, r.pessoa || "Não informado")); corpo.append(tr); }
+    const rolagem = el("div", { class: "rolagem" }); rolagem.append(tabela);
+    container.append(el("p", null, titulo), limpar, rolagem);
   }
 
   /* filtros (barra) */
@@ -431,7 +465,7 @@
     limpar.addEventListener("click", () => {
       Object.assign(estado, { pessoa: "", reguladorAnalista: "", situacao: null, pend: "", statusRegulacao: "", busca: "", setor: "", fsiga: null, fsga: null,
                               evento: "", cobertura: "", marca: "", modelo: "", uf: "", cidade: "", cooperativa: "", consultor: "", tarefa: "", dataDe: "", dataAte: "",
-                              soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soAtrasados: false, analiseFiltro: null, fexcl: "" });
+                              soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soAtrasados: false, analiseFiltro: null, fexcl: "", competencia: "", motivoNeg: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {} });
       const naoFiltrado = { situacao: "*", fsiga: "*", fsga: "*" };
       for (const k in selects) { const s = selects[k]; if (s.tagName === "INPUT") s.value = ""; else s.value = naoFiltrado[k] || ""; }
       aoMudar();
@@ -514,6 +548,8 @@
       if (estado.uf && (p.uf || "") !== estado.uf) return false;
       if (estado.cidade && (p.cidade || "") !== estado.cidade) return false;
       if (estado.cooperativa && (p.cooperativa || "") !== estado.cooperativa) return false;
+      if (estado.competencia && (p.competencia || "") !== estado.competencia) return false;
+      if (estado.motivoNeg) { if (!negadoEmAlgumSistema(p) || motivoDe(p) !== estado.motivoNeg) return false; }
       if (estado.tarefa) {
         const tn = cfg.etapa ? tarefaBI(p, cfg) : (p.tarefa || "");
         if (tn !== estado.tarefa && (p.tarefa || "") !== estado.tarefa) return false;
@@ -657,7 +693,7 @@
     dados = limitarSetor(dados);
     const estado = { pessoa: "", reguladorAnalista: "", regDim: "orcamentista", situacao: null, pend: "", statusRegulacao: "", busca: "", setor: "", fsiga: null, fsga: null,
                      evento: "", cobertura: "", marca: "", modelo: "", uf: "", cidade: "", cooperativa: "", consultor: "", tarefa: "", dataCampo: "dataComunicado", dataDe: "", dataAte: "",
-                     soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, vidrosMarca: false, vidrosModelo: false, analiseFiltro: null, fexcl: "" };
+                     soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, vidrosMarca: false, vidrosModelo: false, analiseFiltro: null, fexcl: "", competencia: "", motivoNeg: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {} };
 
     // edição inline (ex.: Data da Vistoria Inicial no dashboard dos reguladores) -> grava no Sheets
     let salvando = false;
@@ -725,6 +761,10 @@
       filtroMesDiario(cards.vistoriasMes, "Mês das vistorias diárias");
       cards.detalheAnalises = el("div", { class: "detalhe-analises" });
       cards.analisesMes.c.append(cards.detalheAnalises);
+      cards.detalheVistorias = el("div", { class: "detalhe-analises" });
+      cards.vistoriasMes.c.append(cards.detalheVistorias);
+      cards.detalheAnalisesDia = el("div", { class: "detalhe-analises" });
+      cards.analisesDia.c.append(cards.detalheAnalisesDia);
       grade.append(cards.analisesDia.c, cards.analisesMes.c, cards.vistoriasMes.c, cards.status.c, cards.cidade.c);
       if (cfg.etapa) { cards.etapa = cartao("cinco", "Etapa · " + cfg.etapa.rotulo.toLowerCase(), "Quantos processos aguardando em cada tarefa da etapa (sem finalizados/negados). Clique numa barra para filtrar."); grade.append(cards.etapa.c); }
       if (cfg.temMatriz) { cards.matriz = cartao("sete", "Status no SIGA × status no SGA", "Quantos eventos em cada combinação."); grade.append(cards.matriz.c); }
@@ -815,8 +855,28 @@
             card.seletorMes.value = card.mes;
             return filtrados.filter((r) => r.data.slice(0, 7) === card.mes);
           }
-          G.matriz(cards.vistoriasMes.corpo, atualizarMesDiario(cards.vistoriasMes, dados.vistorias, v), (p) => p.data, (p) => p.pessoa || 'Não informado', null, 'Data', 'Regulador');
-          G.matriz(cards.analisesDia.corpo, atualizarMesDiario(cards.analisesDia, dados.analises, a), (p) => p.data, (p) => p.pessoa, null, 'Data', 'Regulador analista');
+          const vistDia = atualizarMesDiario(cards.vistoriasMes, dados.vistorias, v);
+          G.matriz(cards.vistoriasMes.corpo, vistDia, (p) => p.data, (p) => p.pessoa || 'Não informado', (data, pessoa) => {
+            const f = estado.vistoriaFiltro;
+            estado.vistoriaFiltro = f && f.data === data && f.pessoa === pessoa ? null : { data, pessoa };
+            atualizar();
+          }, 'Data', 'Regulador', (data, pessoa) => !!estado.vistoriaFiltro && estado.vistoriaFiltro.data === data && estado.vistoriaFiltro.pessoa === pessoa);
+          if (estado.vistoriaFiltro) {
+            const { data, pessoa } = estado.vistoriaFiltro;
+            const regs = vistDia.filter((r) => r.data === data && (r.pessoa || 'Não informado') === pessoa);
+            detalheRegistros(cards.detalheVistorias, regs, `${regs.length} vistoria(s) · ${dataBr(data)} · ${pessoa}`, 'Data da vistoria', () => { estado.vistoriaFiltro = null; atualizar(); });
+          } else cards.detalheVistorias.replaceChildren();
+          const analDia = atualizarMesDiario(cards.analisesDia, dados.analises, a);
+          G.matriz(cards.analisesDia.corpo, analDia, (p) => p.data, (p) => p.pessoa || 'Não informado', (data, pessoa) => {
+            const f = estado.analiseDiaFiltro;
+            estado.analiseDiaFiltro = f && f.data === data && f.pessoa === pessoa ? null : { data, pessoa };
+            atualizar();
+          }, 'Data', 'Regulador analista', (data, pessoa) => !!estado.analiseDiaFiltro && estado.analiseDiaFiltro.data === data && estado.analiseDiaFiltro.pessoa === pessoa);
+          if (estado.analiseDiaFiltro) {
+            const { data, pessoa } = estado.analiseDiaFiltro;
+            const regs = analDia.filter((r) => r.data === data && (r.pessoa || 'Não informado') === pessoa);
+            detalheRegistros(cards.detalheAnalisesDia, regs, `${regs.length} análise(s) · ${dataBr(data)} · ${pessoa}`, 'Data da análise', () => { estado.analiseDiaFiltro = null; atualizar(); });
+          } else cards.detalheAnalisesDia.replaceChildren();
           G.matriz(cards.analisesMes.corpo, a, (p) => p.data.slice(0, 7), (p) => p.pessoa, (mes, pessoa) => {
             const f = estado.analiseFiltro;
             estado.analiseFiltro = f && f.mes === mes && f.pessoa === pessoa ? null : { mes, pessoa };
@@ -846,7 +906,7 @@
       } else { // geral (sinistro)
         const eixo = [...new Set(linhas.map((p) => p.competencia).filter(Boolean))].sort();
         const conta = new Map(); for (const p of linhas) conta.set(p.competencia, (conta.get(p.competencia) || 0) + 1);
-        G.colunasMes(cards.mes.corpo, eixo, conta, (k) => [mesRotulo(k)]);
+        G.colunasMes(cards.mes.corpo, eixo, conta, (k) => [mesRotulo(k)], (k) => { estado.competencia = estado.competencia === k ? "" : k; sincFiltros(); atualizar(); }, estado.competencia);
         barrasPorCampo(cards.setor.corpo, linhas, (p) => p.setor, (dados.listas.setores || []).slice(), (k) => { estado.setor = estado.setor === k ? "" : k; sincFiltros(); atualizar(); }, estado, "setor");
         const togFiltro = (chave) => (k) => { estado[chave] = estado[chave] === k ? "" : k; sincFiltros(); atualizar(); };
         barrasPorCampo(cards.evento.corpo, linhas, (p) => p.evento || "", (dados.listas.eventos || []).slice(), togFiltro("evento"), estado, "evento");
@@ -860,7 +920,7 @@
         barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFiltro("cidade"), estado, "cidade", 12);
         barrasPorCampo(cards.coop.corpo, linhas, (p) => p.cooperativa || "", (dados.listas.cooperativas || []).slice(), togFiltro("cooperativa"), estado, "cooperativa");
         G.matriz(cards.matriz.corpo, linhas, (p) => p.statusSiga, (p) => p.statusSga, (a, b) => { estado.fsiga = a; estado.fsga = b; sincFiltros(); atualizar(); });
-        motivosNegativa(cards.motivos.corpo, linhas);
+        motivosNegativa(cards.motivos.corpo, linhas, estado, (k) => { estado.motivoNeg = estado.motivoNeg === k ? "" : k; sincFiltros(); atualizar(); });
       }
       listaProcessos(listaCard.corpo, linhasTabela, cfg, estado, aoEditarCelula);
       for (const s of listaCard.c.querySelectorAll(".lista-sub")) {
@@ -1082,16 +1142,17 @@
     const d = el("div", { class: "rolagem" }); d.append(t);
     corpo.replaceChildren(d);
   }
-  function motivosNegativa(corpo, linhas) {
+  const motivoDe = (p) => (motivoNegativaValido(p.classif) ? p.classif : "(sem classificação)");
+  function motivosNegativa(corpo, linhas, estado, aoClicar) {
     const n = new Map(); let total = 0;
     for (const p of linhas) {
-      if (negadoEmAlgumSistema(p)) { const k = motivoNegativaValido(p.classif) ? p.classif : "(sem classificação)"; n.set(k, (n.get(k) || 0) + 1); total++; }
+      if (negadoEmAlgumSistema(p)) { const k = motivoDe(p); n.set(k, (n.get(k) || 0) + 1); total++; }
     }
     const ordenado = [...n.entries()].sort((a, b) => b[1] - a[1]);
-    const itens = ordenado.slice(0, 9).map(([nome, valor]) => ({ nome, valor, unidade: "evento", unidadeP: "eventos" }));
+    const itens = ordenado.slice(0, 9).map(([nome, valor]) => ({ chave: nome, nome, valor, ativa: estado && estado.motivoNeg === nome, unidade: "evento", unidadeP: "eventos" }));
     const resto = ordenado.slice(9).reduce((a, [, v]) => a + v, 0);
     if (resto) itens.push({ nome: `Outros (${ordenado.length - 9})`, valor: resto });
-    G.barras(corpo, itens, total, null, true);
+    G.barras(corpo, itens, total, aoClicar, true);
   }
 
   /* ===================================================== util de carregamento */
