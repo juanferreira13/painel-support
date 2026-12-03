@@ -44,9 +44,13 @@
     }
     return pendencia(p, dados) === "ATRASADO";
   }
-  const pessoaDe = (p, cfg) => cfg.pessoaCampo === "consultorTecnico"
-    ? norm(p.consultorTecnico) || "(sem consultor técnico)"
-    : norm(p[cfg.pessoaCampo]) || p.responsavel || "(sem responsável)";
+  const pessoaDe = (p, cfg) => {
+    if (cfg.pessoaCampo === "consultorTecnico") return norm(p.consultorTecnico) || "(sem consultor técnico)";
+    // Analistas: campo Analista vazio NÃO cai pro responsável do SIGA — vira "(sem analista)",
+    // pra o processo contar certo no indicador "Sem analista" (pendência 5.7).
+    if (cfg.pessoaCampo === "analista") return norm(p.analista) || "(sem analista)";
+    return norm(p[cfg.pessoaCampo]) || p.responsavel || "(sem responsável)";
+  };
   function valorColuna(p, col, cfg) {
     if (col.key === "origemProcesso") return p._somenteSGA ? "Somente SGA" : "SIGA";
     if (col.key === "analistaEff" || col.key === "consultorEff") return pessoaDe(p, cfg);
@@ -58,6 +62,12 @@
   }
   const statusNorm = (v) => GS.semAcento(v).trim().replace(/\s+/g, " ");
   const statusSemComparacao = new Set(["EXCLUIR", "NOTIFICADO", "NOTIFICADOS", "NOTIFICADA", "ONLINE"]);
+  // Regra geral: processos com status SGA EXCLUIR / NOTIFICADO / ONLINE não entram
+  // nos demais gráficos, indicadores e na lista — só no card "Status exclusivos do
+  // SGA" (clicável). statusExclusivoDe devolve o status normalizado (p/ filtrar) ou "".
+  const STATUS_EXCLUSIVO = ["EXCLUIR", "ONLINE", "NOTIFICADO"];
+  const statusExclusivoDe = (p) => { const s = GS.semAcento(p.statusSga).trim(); return STATUS_EXCLUSIVO.includes(s) ? s : ""; };
+  const ehStatusExclusivo = (p) => !!statusExclusivoDe(p);
   const divergente = (p) => {
     const siga = statusNorm(p.statusSiga), sga = statusNorm(p.statusSga);
     return !!siga && !!sga && siga !== sga && !statusSemComparacao.has(siga) && !statusSemComparacao.has(sga);
@@ -375,6 +385,7 @@
       campoSelect("setor", "Setor", [["", "Todos"], ...(dados.listas.setores || []).map((s) => [s, s])], estado.setor);
       campoSelect("fsiga", "Status SIGA", [["*", "Todos"], ...distintos("statusSiga").filter(Boolean).sort().map((s) => [s, s])], estado.fsiga);
       campoSelect("fsga", "Status SGA", [["*", "Todos"], ...distintos("statusSga").sort().map((s) => [s, vazio(s)])], estado.fsga);
+      campoSelect("cidade", "Cidade", [["", "Todas"], ...distintos("cidade").filter(Boolean).sort((a, b) => String(a).localeCompare(String(b), "pt-BR")).map((s) => [s, s])], estado.cidade);
     } else {
       const listaPessoas = dados.listas[cfg.pessoas] || [];
       campoSelect("pessoa", cfg.rotuloPessoa || cfg.rotulo.replace(/e?s$/, ""), [["", "Todos"], ...listaPessoas.map((p) => [p, p])], estado.pessoa);
@@ -393,6 +404,7 @@
         campoSelect("reguladorAnalista", "Reg. analista", [["", "Todos"], ...(dados.listas.reguladoresAnalistas || []).map((p) => [p, p])], estado.reguladorAnalista);
         campoSelect("fsiga", "Status SIGA", [["*", "Todos"], ...distintos("statusSiga").filter(Boolean).map((s) => [s, s])], estado.fsiga);
         campoSelect("fsga", "Status SGA", [["*", "Todos"], ...distintos("statusSga").map((s) => [s, s === "" ? "(não preenchido)" : s])], estado.fsga);
+        campoSelect("cidade", "Cidade", [["", "Todas"], ...distintos("cidade").filter(Boolean).map((s) => [s, s])], estado.cidade);
       }
     }
     // filtros comuns: Estado + Tarefa + Período (data por dashboard)
@@ -419,7 +431,7 @@
     limpar.addEventListener("click", () => {
       Object.assign(estado, { pessoa: "", reguladorAnalista: "", situacao: null, pend: "", statusRegulacao: "", busca: "", setor: "", fsiga: null, fsga: null,
                               evento: "", cobertura: "", marca: "", modelo: "", uf: "", cidade: "", cooperativa: "", consultor: "", tarefa: "", dataDe: "", dataAte: "",
-                              soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soAtrasados: false, analiseFiltro: null });
+                              soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soAtrasados: false, analiseFiltro: null, fexcl: "" });
       const naoFiltrado = { situacao: "*", fsiga: "*", fsga: "*" };
       for (const k in selects) { const s = selects[k]; if (s.tagName === "INPUT") s.value = ""; else s.value = naoFiltrado[k] || ""; }
       aoMudar();
@@ -454,6 +466,7 @@
       }
     }
     if (s.uf) estado.uf = s.uf.value;
+    if (s.cidade) estado.cidade = s.cidade.value;   // cidade existe em geral, regulação e pendência
     if (s.tarefa) estado.tarefa = s.tarefa.value;
     if (s.dataCampo) estado.dataCampo = s.dataCampo.value;
     if (s.dataDe) estado.dataDe = s.dataDe.value;
@@ -486,6 +499,10 @@
       .map((r) => norm(r.protocolo))) : null;
     return processos.filter((p) => {
       if (analiseProtocolos && !analiseProtocolos.has(norm(p.protocoloSiga))) return false;
+      // Status exclusivos do SGA: fora de tudo por padrão; só aparecem quando o card
+      // "Status exclusivos do SGA" é clicado (estado.fexcl = EXCLUIR/ONLINE/NOTIFICADO).
+      if (estado.fexcl) { if (statusExclusivoDe(p) !== estado.fexcl) return false; }
+      else if (ehStatusExclusivo(p)) return false;
       if (cfg.modelo === "geral" && estado.setor && p.setor !== estado.setor) return false;
       // filtros de atributo — valem em qualquer dashboard (setados por gráfico, matriz ou select)
       if (estado.fsiga != null && p.statusSiga !== estado.fsiga) return false;
@@ -588,7 +605,7 @@
 
   /* faixa de destaque dos atrasados (gerencial: acusa o setor; BIs: conta do setor) */
   function faixaAtraso(dados, cfg, estado, atualizar) {
-    const atrasados = dados.processos.filter((p) => estaAtrasado(p, dados));
+    const atrasados = dados.processos.filter((p) => !ehStatusExclusivo(p) && estaAtrasado(p, dados));
     if (!atrasados.length) return null;
     const faixa = el("section", { class: "faixa-atraso", role: "alert" });
     const w = el("div", { class: "largura fa" });
@@ -640,7 +657,7 @@
     dados = limitarSetor(dados);
     const estado = { pessoa: "", reguladorAnalista: "", regDim: "orcamentista", situacao: null, pend: "", statusRegulacao: "", busca: "", setor: "", fsiga: null, fsga: null,
                      evento: "", cobertura: "", marca: "", modelo: "", uf: "", cidade: "", cooperativa: "", consultor: "", tarefa: "", dataCampo: "dataComunicado", dataDe: "", dataAte: "",
-                     soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, vidrosMarca: false, vidrosModelo: false, analiseFiltro: null };
+                     soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, vidrosMarca: false, vidrosModelo: false, analiseFiltro: null, fexcl: "" };
 
     // edição inline (ex.: Data da Vistoria Inicial no dashboard dos reguladores) -> grava no Sheets
     let salvando = false;
@@ -670,8 +687,9 @@
 
     // monta a grade conforme o setor
     const cards = {};
-    if (chave === 'analistas' || chave === 'sinistro') {
-      cards.especiais = cartao('cinco', 'Status exclusivos do SGA', 'Contagem geral de itens EXCLUIR, ONLINE e NOTIFICADO; não compõe a produção individual.');
+    {
+      // Card universal: todo dashboard pode conferir (e isolar) os status exclusivos do SGA.
+      cards.especiais = cartao('cinco', 'Status exclusivos do SGA', 'EXCLUIR, ONLINE e NOTIFICADO ficam fora dos demais gráficos e indicadores. Clique para ver só esses processos.');
       grade.append(cards.especiais.c);
     }
     if (cfg.modelo === "pendencia") {
@@ -754,11 +772,12 @@
       if (cards.especiais) {
         const vistos = new Set();
         const especiais = dados.processos.filter((p) => {
-          if (!['EXCLUIR', 'ONLINE', 'NOTIFICADO'].includes(norm(p.statusSga))) return false;
+          if (!ehStatusExclusivo(p)) return false;
           const k = [p.protocoloSga, p.cobertura, p.nome].map(norm).join('|');
           if (vistos.has(k)) return false; vistos.add(k); return true;
         });
-        barrasPorCampo(cards.especiais.corpo, especiais, (p) => norm(p.statusSga), ['EXCLUIR', 'ONLINE', 'NOTIFICADO']);
+        barrasPorCampo(cards.especiais.corpo, especiais, (p) => statusExclusivoDe(p), STATUS_EXCLUSIVO,
+          (k) => { estado.fexcl = estado.fexcl === k ? "" : k; atualizar(); }, estado, "fexcl");
       }
       // indicadores
       resumo.replaceChildren(...indicadores(linhas, cfg, dados, estado, atualizar));
@@ -781,7 +800,7 @@
         if (cards.oficinas) barrasPorCampo(cards.oficinas.corpo, dados.listas.oficinas || [], (o) => o.consultor || '', null, null, null, null, 20);
       } else if (cfg.modelo === "regulacao") {
         barrasPorCampo(cards.status.corpo, linhas, (p) => p.statusSga || "", null, (k) => { estado.fsga = estado.fsga === k ? null : k; sincFiltros(); atualizar(); }, estado, "fsga", 12);
-        if (cards.cidade) barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, (k) => { estado.cidade = estado.cidade === k ? "" : k; atualizar(); }, estado, "cidade", 12);
+        if (cards.cidade) barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, (k) => { estado.cidade = estado.cidade === k ? "" : k; sincFiltros(); atualizar(); }, estado, "cidade", 12);
         if (cards.etapa) {
           const aguardando = linhas.filter((p) => naEtapa(p, cfg) && !p._concluido && !p._negado);
           barrasPorCampo(cards.etapa.corpo, aguardando, (p) => p.tarefa || "", null, (k) => { estado.tarefa = estado.tarefa === k ? "" : k; sincFiltros(); atualizar(); }, estado, "tarefa", 8);
@@ -1087,7 +1106,7 @@
     mount.replaceChildren(carregando());
     await GS.DB.garantir();
     const todas = ((GS.DB.listas && GS.DB.listas.oficinas) || []).slice();
-    const estado = { busca: "", cidade: "", uf: "", consultor: "", situacao: "", segmento: "", faltante: "", ordem: "oficina", desc: false, pagina: 0 };
+    const estado = { busca: "", cidade: "", uf: "", consultor: "", situacao: "", segmento: "", faltante: "", ordem: "oficina", desc: false, pagina: 0, porPagina: 10 };
     const COLS = [
       { rot: "Oficina", key: "oficina" }, { rot: "Razão social", key: "nome" }, { rot: "Nome fantasia", key: "fantasia" },
       { rot: "CNPJ/CPF", key: "cnpj" }, { rot: "Telefone", key: "telefone" }, { rot: "E-mail", key: "email" },
@@ -1099,7 +1118,7 @@
     // Nome fantasia pode faltar: a razão social já é usada como nome de exibição.
     const CAMPOS_FALTANTES = COLS.filter((c) => !["nome", "fantasia", "complemento", "quantidade"].includes(c.key));
     const falta = (o, chave) => !String(o[chave] || "").trim();
-    const POR_PAGINA = 40;
+    // paginação no padrão SIGA: 10 por página por padrão (seletor 10/20/40/100 no rodapé)
 
     mount.replaceChildren();
     mount.append(abertura({ etiqueta: "Oficinas" }, "Rede de oficinas",
@@ -1188,9 +1207,10 @@
       );
       const sinal = estado.desc ? -1 : 1;
       const ord = [...linhas].sort((a, b) => sinal * String(a[estado.ordem] ?? "").localeCompare(String(b[estado.ordem] ?? ""), "pt-BR", { numeric: true }));
-      const paginas = Math.max(1, Math.ceil(ord.length / POR_PAGINA));
+      if (![10, 20, 40, 100].includes(Number(estado.porPagina))) estado.porPagina = 10;
+      const paginas = Math.max(1, Math.ceil(ord.length / estado.porPagina));
       estado.pagina = Math.min(Math.max(0, estado.pagina), paginas - 1);
-      const pag = ord.slice(estado.pagina * POR_PAGINA, estado.pagina * POR_PAGINA + POR_PAGINA);
+      const pag = ord.slice(estado.pagina * estado.porPagina, estado.pagina * estado.porPagina + estado.porPagina);
       const table = el("table", { class: "lista" });
       const thead = el("thead"), trCab = el("tr");
       for (const col of COLS) {
@@ -1220,13 +1240,20 @@
       table.append(thead, tbody);
       const rol = el("div", { class: "rolagem" }); rol.append(table);
       const info = el("span", null, `${nf.format(ord.length)} de ${nf.format(todas.length)} oficinas`);
+      const seletorWrap = el("label", { class: "lista-tamanho" });
+      seletorWrap.append(el("span", null, "Oficinas por página"));
+      const seletor = el("select", { "aria-label": "Quantidade de oficinas por página" });
+      for (const qtd of [10, 20, 40, 100]) seletor.append(el("option", { value: String(qtd) }, String(qtd)));
+      seletor.value = String(estado.porPagina);
+      seletor.addEventListener("change", () => { estado.porPagina = Number(seletor.value); estado.pagina = 0; desenhar(); });
+      seletorWrap.append(seletor);
       const ant = el("button", { class: "botao claro", type: "button" }, "Anterior");
       const prox = el("button", { class: "botao claro", type: "button" }, "Próxima");
       ant.disabled = estado.pagina <= 0; prox.disabled = estado.pagina >= paginas - 1;
       ant.addEventListener("click", () => { estado.pagina--; desenhar(); });
       prox.addEventListener("click", () => { estado.pagina++; desenhar(); });
       const pagWrap = el("span", { class: "paginas" }); pagWrap.append(ant, el("span", null, ` ${estado.pagina + 1}/${paginas} `), prox);
-      const rod = el("div", { class: "rodape-lista" }); rod.append(info, pagWrap);
+      const rod = el("div", { class: "rodape-lista" }); rod.append(info, seletorWrap, pagWrap);
       corpo.replaceChildren(rol, rod);
       for (const s of listaCard.querySelectorAll(".lista-sub")) s.textContent = `${nf.format(ord.length)} de ${nf.format(todas.length)} oficinas, conforme os filtros.`;
       exportar.onclick = () => GS.exportarCsv("oficinas.csv", COLS.map((c) => c.rot), ord.map((o) => COLS.map((c) => o[c.key] == null ? "" : o[c.key])));
