@@ -415,6 +415,45 @@
     desenhar();
   }
 
+  // Modelo principal do veículo = 1ª palavra do modelo (ex.: "GOL 1.6 2010" -> "GOL").
+  const modeloPrincipal = (p) => { const m = String(p.modelo || "").trim(); return m ? m.split(/\s+/)[0] : ""; };
+  // Gráfico de modelo em dois níveis (item 2.6): por modelo principal e, ao clicar num
+  // modelo, as suas versões — o operador escolhe a versão, que vira o filtro de modelo.
+  function modeloVeiculo(corpo, processos, estado, aoAtualizar, aoSincronizar) {
+    const ordenar = (n) => [...n.keys()].sort((a, b) => (n.get(b) - n.get(a)) || String(a).localeCompare(String(b), "pt-BR"));
+    const exp = estado.modeloExpandido;
+    if (exp != null) {
+      // nível 2: versões do modelo principal escolhido
+      const doModelo = processos.filter((p) => modeloPrincipal(p) === exp);
+      const n = new Map();
+      for (const p of doModelo) { const k = String(p.modelo || "").trim(); n.set(k, (n.get(k) || 0) + 1); }
+      const itens = ordenar(n).map((k) => ({ chave: k, nome: k === "" ? "(não preenchido)" : k, valor: n.get(k), ativa: casa(estado.modelo, k) }));
+      const topo = el("div", { style: "display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap" });
+      const voltar = el("button", { class: "botao claro", type: "button" }, "← Modelos");
+      voltar.addEventListener("click", () => { estado.modeloExpandido = null; aoAtualizar(); });
+      topo.append(voltar, el("strong", null, exp), el("span", { class: "sub" }, "— escolha a versão para filtrar"));
+      const cx = el("div");
+      corpo.replaceChildren(topo, cx);
+      G.barras(cx, itens, doModelo.length, (k) => { alterna(estado.modelo, k); if (aoSincronizar) aoSincronizar(); aoAtualizar(); });
+      return;
+    }
+    // nível 1: por modelo principal (clique abre as versões daquele modelo)
+    const n = new Map();
+    for (const p of processos) { const k = modeloPrincipal(p); n.set(k, (n.get(k) || 0) + 1); }
+    const chaves = ordenar(n);
+    const temSel = (prin) => (Array.isArray(estado.modelo) ? estado.modelo : []).some((m) => modeloPrincipal({ modelo: m }) === prin);
+    const LIM = 12, verTodos = !!estado._modeloVerTodos;
+    const mostra = verTodos ? chaves : chaves.slice(0, LIM);
+    const itens = mostra.map((k) => ({ chave: k, nome: k === "" ? "(não preenchido)" : k, valor: n.get(k), ativa: temSel(k) }));
+    const cx = el("div");
+    corpo.replaceChildren(cx);
+    G.barras(cx, itens, processos.length, (k) => { estado.modeloExpandido = k; aoAtualizar(); });
+    if (chaves.length > LIM) {
+      const mais = el("button", { class: "botao claro", type: "button", style: "margin-top:8px" }, verTodos ? "▲ ver menos" : `▼ ver todos (${chaves.length})`);
+      mais.addEventListener("click", () => { estado._modeloVerTodos = !verTodos; aoAtualizar(); });
+      corpo.append(mais);
+    }
+  }
   /* detalhe de uma célula de matriz (vistorias/análises): lista os registros clicados */
   function detalheRegistros(container, registros, titulo, rotData, limparFn) {
     container.replaceChildren();
@@ -571,7 +610,7 @@
     limpar.addEventListener("click", () => {
       for (const k of CAMPOS_MULTI) if (Array.isArray(estado[k])) estado[k].length = 0;
       Object.assign(estado, { situacao: null, pend: "", statusRegulacao: "", busca: "", dataDe: "", dataAte: "",
-                              soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soAtrasados: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {} });
+                              soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soAtrasados: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false });
       for (const id in estado._multi) estado._multi[id].sincroniza();
       for (const k in selects) { const s = selects[k]; if (s.tagName === "INPUT") s.value = ""; }
       aoMudar();
@@ -779,7 +818,7 @@
     // Campos de filtro multivalorados (Onda 3): arrays — [] = sem filtro.
     const estado = { pessoa: [], reguladorAnalista: [], regDim: "orcamentista", situacao: null, pend: "", statusRegulacao: "", busca: "", setor: [], fsiga: [], fsga: [],
                      evento: [], cobertura: [], marca: [], modelo: [], uf: [], cidade: [], cooperativa: [], consultor: [], tarefa: [], competencia: [], motivoNeg: [], dataCampo: "dataComunicado", dataDe: "", dataAte: "",
-                     soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, vidrosMarca: false, vidrosModelo: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {} };
+                     soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, vidrosMarca: false, vidrosModelo: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false };
 
     // edição inline (ex.: Data da Vistoria Inicial no dashboard dos reguladores) -> grava no Sheets
     let salvando = false;
@@ -861,7 +900,7 @@
       cards.setor = cartao("cinco", "Por setor", "Distribuição dos eventos entre os setores. Clique para filtrar.");
       cards.evento = cartao("cinco", "Por evento", "Tipo de evento do sinistro. Clique para filtrar.");
       cards.marca = cartao("cinco", "Por marca do veículo", "Clique para filtrar.");
-      cards.modelo = cartao("cinco", "Por modelo do veículo", "Clique para filtrar.");
+      cards.modelo = cartao("cinco", "Por modelo do veículo", "Clique num modelo para ver as versões e escolher.");
       cards.estado = cartao("cinco", "Por estado (UF)", "Distribuição por UF. Clique para filtrar.");
       cards.cidade = cartao("sete", "Por cidade", "Principais cidades. Clique para filtrar.");
       cards.coop = cartao("cinco", "Por cooperativa", "Distribuição por cooperativa. Clique para filtrar.");
@@ -1002,7 +1041,7 @@
         const linhasMarca = estado.vidrosMarca ? linhas.filter(soVidros) : linhas;
         const linhasModelo = estado.vidrosModelo ? linhas.filter(soVidros) : linhas;
         barrasPorCampo(cards.marca.corpo, linhasMarca, (p) => p.marca || "", (dados.listas.marcas || []).slice(), togFiltro("marca"), estado, "marca");
-        barrasPorCampo(cards.modelo.corpo, linhasModelo, (p) => p.modelo || "", null, togFiltro("modelo"), estado, "modelo", 12);
+        modeloVeiculo(cards.modelo.corpo, linhasModelo, estado, atualizar, sincFiltros);
         barrasPorCampo(cards.estado.corpo, linhas, (p) => p.uf || "", null, togFiltro("uf"), estado, "uf", 14);
         barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFiltro("cidade"), estado, "cidade", 12);
         barrasPorCampo(cards.coop.corpo, linhas, (p) => p.cooperativa || "", (dados.listas.cooperativas || []).slice(), togFiltro("cooperativa"), estado, "cooperativa");
@@ -1454,7 +1493,7 @@
   }
 
   // expõe para formulario.js reaproveitar helpers
-  GS._helpers = { PEND, ORDEM_PEND, selo, pendencia, pessoaDe, abertura, indicadorFixo, cartao, carregando, trilha, construirFiltros, lerFiltros, aplicarFiltros, barrasPorCampo, tabelaPessoas, colsPessoaPend, colsPessoaReg, valorColuna, listaProcessos, indicadores, renderOficinas };
+  GS._helpers = { PEND, ORDEM_PEND, selo, pendencia, pessoaDe, abertura, indicadorFixo, cartao, carregando, trilha, construirFiltros, lerFiltros, aplicarFiltros, barrasPorCampo, tabelaPessoas, colsPessoaPend, colsPessoaReg, valorColuna, listaProcessos, indicadores, renderOficinas, modeloVeiculo, modeloPrincipal };
 
   document.addEventListener("DOMContentLoaded", async () => {
     try { await GS.DB.garantir(); } catch (_) {}   // resolve o papel antes de montar o menu
