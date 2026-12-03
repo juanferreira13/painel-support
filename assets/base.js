@@ -157,7 +157,8 @@
     eixo.forEach((k, i) => {
       const v = conta.get(k) || 0, cx = m.l + faixa * i + faixa / 2, topo = y(v), alt = m.t + ph - topo, r = Math.min(4, alt, larg / 2);
       const clicavel = aoClicar && v > 0;
-      const grupo = svg("g", { class: "mes" + (ativa && k === ativa ? " ativa" : ""), tabindex: "0", role: clicavel ? "button" : "img", "aria-label": `${mesRotulo(k)}: ${nf.format(v)}${clicavel ? ". Filtrar" : ""}` });
+      const selec = ativa && (Array.isArray(ativa) ? ativa.includes(k) : k === ativa);
+      const grupo = svg("g", { class: "mes" + (selec ? " ativa" : ""), tabindex: "0", role: clicavel ? "button" : "img", "aria-label": `${mesRotulo(k)}: ${nf.format(v)}${clicavel ? ". Filtrar" : ""}` });
       if (v > 0) grupo.append(svg("path", { class: "coluna", d: `M${cx - larg / 2},${m.t + ph} V${topo + r} Q${cx - larg / 2},${topo} ${cx - larg / 2 + r},${topo} H${cx + larg / 2 - r} Q${cx + larg / 2},${topo} ${cx + larg / 2},${topo + r} V${m.t + ph} Z` }));
       grupo.append(svg("rect", { class: "alvo", x: m.l + faixa * i, y: m.t, width: faixa, height: ph }));
       comDica(grupo, () => [nf.format(v) + " eventos", rotuloDica ? rotuloDica(k, v) : [mesRotulo(k)]]);
