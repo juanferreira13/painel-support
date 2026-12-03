@@ -431,26 +431,17 @@
   }
 
   /* filtros (barra) */
-  function construirFiltros(cfg, dados, estado, aoMudar) {
-    const sec = el("section", { class: "filtros", "aria-label": "Filtros" });
-    const w = el("div", { class: "largura" });
-    const selects = {};
-    estado._multi = {};
+  // Fábrica de filtros de múltipla seleção, reutilizável (barra dos dashboards e página de Oficinas).
+  // `w` é o container onde cada campo é anexado; os controles ficam em `estado._multi[id]`.
+  // Devolve `campoMulti` (cria um campo) e `fecharPopovers` (fecha os popovers abertos).
+  function criadorMulti(w, estado, aoMudar) {
+    garantirEstiloMulti();
+    if (!estado._multi) estado._multi = {};
     const popovers = [];
     const fecharPopovers = (menos) => { for (const p of popovers) if (p !== menos) p.fechar(); };
-    function campoSelect(id, rotulo, pares, valorAtual) {
-      const lab = el("label", { class: "campo" }, rotulo);
-      const s = el("select");
-      s.replaceChildren(...pares.map(([v, t]) => el("option", { value: v }, t)));
-      s.value = valorAtual === null ? "*" : valorAtual;
-      s.addEventListener("change", aoMudar);
-      lab.append(s); selects[id] = s; w.append(lab);
-    }
-    // Filtro de múltipla seleção (caixas de seleção num popover). `arr` é o array do estado,
-    // mutado no lugar; o primeiro par ["", "Todos"] é só o rótulo do "sem filtro".
+    // `arr` é o array do estado, mutado no lugar; o 1º par ["", "Todos"] é só o rótulo do "sem filtro".
     // `aoAlterar` (opcional) roda a cada mudança, antes do aoMudar (ex.: Estado recompõe Cidade).
     function campoMulti(id, rotulo, pares, arr, aoAlterar) {
-      garantirEstiloMulti();
       const lab = el("label", { class: "campo campo-multi" }, rotulo);
       const cx = el("div", { class: "multi" });
       const botao = el("button", { type: "button", class: "multi-botao", "aria-haspopup": "true", "aria-expanded": "false" });
@@ -493,6 +484,22 @@
       popovers.push(ctrl);
       estado._multi[id] = ctrl;
       cx.append(botao, pop); lab.append(cx); w.append(lab);
+    }
+    return { campoMulti, fecharPopovers };
+  }
+  function construirFiltros(cfg, dados, estado, aoMudar) {
+    const sec = el("section", { class: "filtros", "aria-label": "Filtros" });
+    const w = el("div", { class: "largura" });
+    const selects = {};
+    estado._multi = {};
+    const { campoMulti, fecharPopovers } = criadorMulti(w, estado, aoMudar);
+    function campoSelect(id, rotulo, pares, valorAtual) {
+      const lab = el("label", { class: "campo" }, rotulo);
+      const s = el("select");
+      s.replaceChildren(...pares.map(([v, t]) => el("option", { value: v }, t)));
+      s.value = valorAtual === null ? "*" : valorAtual;
+      s.addEventListener("change", aoMudar);
+      lab.append(s); selects[id] = s; w.append(lab);
     }
     function campoData(id, rotulo, valorAtual) {
       const lab = el("label", { class: "campo" }, rotulo);
@@ -1236,7 +1243,8 @@
     mount.replaceChildren(carregando());
     await GS.DB.garantir();
     const todas = ((GS.DB.listas && GS.DB.listas.oficinas) || []).slice();
-    const estado = { busca: "", cidade: "", uf: "", consultor: "", situacao: "", segmento: "", faltante: "", ordem: "oficina", desc: false, pagina: 0, porPagina: 10 };
+    // Filtros de valor são multivalorados (arrays, [] = sem filtro); "faltante" é um modo (string).
+    const estado = { busca: "", cidade: [], uf: [], consultor: [], situacao: [], segmento: [], faltante: "", ordem: "oficina", desc: false, pagina: 0, porPagina: 10, _multi: {} };
     const COLS = [
       { rot: "Oficina", key: "oficina" }, { rot: "Razão social", key: "nome" }, { rot: "Nome fantasia", key: "fantasia" },
       { rot: "CNPJ/CPF", key: "cnpj" }, { rot: "Telefone", key: "telefone" }, { rot: "E-mail", key: "email" },
@@ -1258,6 +1266,25 @@
     const distintos = (campo) => [...new Set(todas.map((o) => (o[campo] || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
     const fil = el("section", { class: "filtros", "aria-label": "Filtros" });
     const fw = el("div", { class: "largura" });
+    const aoMudar = () => { estado.pagina = 0; desenhar(); };
+    const { campoMulti, fecharPopovers } = criadorMulti(fw, estado, aoMudar);
+    // Hierarquia Estado -> Cidade: as cidades oferecidas seguem a(s) UF(s) selecionada(s).
+    const cidadesDisponiveis = () => {
+      const base = temFil(estado.uf) ? todas.filter((o) => casa(estado.uf, (o.uf || "").trim())) : todas;
+      return [...new Set(base.map((o) => (o.cidade || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    };
+    const paresCidade = () => [["", "Todas"], ...cidadesDisponiveis().map((c) => [c, c])];
+    const atualizarCidades = () => {
+      const disp = new Set(cidadesDisponiveis());
+      for (let i = estado.cidade.length - 1; i >= 0; i--) if (!disp.has(estado.cidade[i])) estado.cidade.splice(i, 1);
+      if (estado._multi.cidade) estado._multi.cidade.recompor(paresCidade());
+    };
+    campoMulti("cidade", "Cidade", paresCidade(), estado.cidade);
+    campoMulti("uf", "Estado", [["", "Todos"], ...distintos("uf").map((c) => [c, c])], estado.uf, atualizarCidades);
+    campoMulti("consultor", "Consultor", [["", "Todos"], ...distintos("consultor").map((c) => [c, c])], estado.consultor);
+    campoMulti("segmento", "Segmento", [["", "Todos"], ...distintos("segmento").map((c) => [c, c])], estado.segmento);
+    campoMulti("situacao", "Situação", [["", "Todas"], ...distintos("situacao").map((c) => [c, c])], estado.situacao);
+    // "Informação faltante" é um modo (campo único), não um atributo multivalorado.
     const campoSel = (rotulo, chave, pares) => {
       const lab = el("label", { class: "campo" }, rotulo);
       const s = el("select");
@@ -1266,11 +1293,6 @@
       lab.append(s); fw.append(lab);
       return s;
     };
-    campoSel("Cidade", "cidade", [["", "Todas"], ...distintos("cidade").map((c) => [c, c])]);
-    campoSel("Estado", "uf", [["", "Todos"], ...distintos("uf").map((c) => [c, c])]);
-    campoSel("Consultor", "consultor", [["", "Todos"], ...distintos("consultor").map((c) => [c, c])]);
-    campoSel("Segmento", "segmento", [["", "Todos"], ...distintos("segmento").map((c) => [c, c])]);
-    campoSel("Situação", "situacao", [["", "Todas"], ...distintos("situacao").map((c) => [c, c])]);
     const filtroFaltante = campoSel("Informação faltante", "faltante", [["", "Todas"], ["qualquer", "Qualquer campo"],
       ...CAMPOS_FALTANTES.map((c) => [c.key, c.rot])]);
     const busca = el("input", { type: "search", placeholder: "nome, CNPJ, cidade ou consultor" });
@@ -1282,6 +1304,9 @@
     fw.append(limpar);
     fil.append(fw);
     mount.append(fil);
+    // fecha popovers ao clicar fora (o listener se remove quando a seção sai do DOM)
+    const fecharFora = (ev) => { if (!fil.isConnected) { document.removeEventListener("mousedown", fecharFora); return; } if (!ev.target.closest(".campo-multi")) fecharPopovers(); };
+    document.addEventListener("mousedown", fecharFora);
 
     // --- conteúdo ---
     const area = el("div", { class: "conteudo-sec" });
@@ -1301,11 +1326,11 @@
     function filtrar() {
       const termo = GS.semAcento(estado.busca || "");
       return todas.filter((o) => {
-        if (estado.cidade && (o.cidade || "") !== estado.cidade) return false;
-        if (estado.uf && (o.uf || "") !== estado.uf) return false;
-        if (estado.consultor && (o.consultor || "") !== estado.consultor) return false;
-        if (estado.situacao && (o.situacao || "") !== estado.situacao) return false;
-        if (estado.segmento && (o.segmento || "") !== estado.segmento) return false;
+        if (temFil(estado.cidade) && !casa(estado.cidade, (o.cidade || "").trim())) return false;
+        if (temFil(estado.uf) && !casa(estado.uf, (o.uf || "").trim())) return false;
+        if (temFil(estado.consultor) && !casa(estado.consultor, (o.consultor || "").trim())) return false;
+        if (temFil(estado.situacao) && !casa(estado.situacao, (o.situacao || "").trim())) return false;
+        if (temFil(estado.segmento) && !casa(estado.segmento, (o.segmento || "").trim())) return false;
         if (estado.faltante === "qualquer" && !CAMPOS_FALTANTES.some((c) => falta(o, c.key))) return false;
         if (estado.faltante && estado.faltante !== "qualquer" && !falta(o, estado.faltante)) return false;
         if (termo) { const alvo = GS.semAcento([o.oficina, o.nome, o.fantasia, o.cnpj, o.cidade, o.consultor].join(" ")); if (!alvo.includes(termo)) return false; }
@@ -1429,7 +1454,7 @@
   }
 
   // expõe para formulario.js reaproveitar helpers
-  GS._helpers = { PEND, ORDEM_PEND, selo, pendencia, pessoaDe, abertura, indicadorFixo, cartao, carregando, trilha, construirFiltros, lerFiltros, aplicarFiltros, barrasPorCampo, tabelaPessoas, colsPessoaPend, colsPessoaReg, valorColuna, listaProcessos, indicadores };
+  GS._helpers = { PEND, ORDEM_PEND, selo, pendencia, pessoaDe, abertura, indicadorFixo, cartao, carregando, trilha, construirFiltros, lerFiltros, aplicarFiltros, barrasPorCampo, tabelaPessoas, colsPessoaPend, colsPessoaReg, valorColuna, listaProcessos, indicadores, renderOficinas };
 
   document.addEventListener("DOMContentLoaded", async () => {
     try { await GS.DB.garantir(); } catch (_) {}   // resolve o papel antes de montar o menu
