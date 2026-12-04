@@ -415,8 +415,11 @@
     desenhar();
   }
 
-  // Modelo principal do veículo = 1ª palavra do modelo (ex.: "GOL 1.6 2010" -> "GOL").
-  const modeloPrincipal = (p) => { const m = String(p.modelo || "").trim(); return m ? m.split(/\s+/)[0] : ""; };
+  // Texto do modelo: usa o "Veículo" (descrição completa que aparece na lista, ex.:
+  // "FUSION SEL 2.3 16V 162CV AUT") e cai para "Modelo" quando o Veículo falta.
+  const modeloTexto = (p) => String(p.veiculo || "").trim() || String(p.modelo || "").trim();
+  // Modelo principal = 1ª palavra do texto do modelo (ex.: "FUSION SEL 2.3 ..." -> "FUSION").
+  const modeloPrincipal = (p) => { const m = modeloTexto(p); return m ? m.split(/\s+/)[0] : ""; };
   // Gráfico de modelo em dois níveis (item 2.6): por modelo principal e, ao clicar num
   // modelo, FILTRA o painel por aquele modelo e abre as versões — o operador pode então
   // clicar numa versão para refinar o filtro. "Voltar" remove o filtro de modelo.
@@ -428,7 +431,7 @@
       // nível 2: versões do modelo escolhido (o painel já está filtrado por este modelo)
       const doModelo = processos.filter((p) => modeloPrincipal(p) === exp);
       const n = new Map();
-      for (const p of doModelo) { const k = String(p.modelo || "").trim(); n.set(k, (n.get(k) || 0) + 1); }
+      for (const p of doModelo) { const k = modeloTexto(p); n.set(k, (n.get(k) || 0) + 1); }
       const itens = ordenar(n).map((k) => ({ chave: k, nome: k === "" ? "(não preenchido)" : k, valor: n.get(k), ativa: casa(estado.modelo, k) }));
       const topo = el("div", { style: "display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap" });
       const voltar = el("button", { class: "botao claro", type: "button" }, "← Modelos");
@@ -669,7 +672,7 @@
       if (temFil(estado.evento) && !casa(estado.evento, p.evento || "")) return false;
       if (temFil(estado.cobertura) && !casa(estado.cobertura, p.cobertura || "")) return false;
       if (temFil(estado.marca) && !casa(estado.marca, p.marca || "")) return false;
-      if (temFil(estado.modelo) && !casa(estado.modelo, p.modelo || "")) return false;
+      if (temFil(estado.modelo) && !casa(estado.modelo, modeloTexto(p))) return false;
       if (estado.soVidros && p.evento !== "VIDROS" && p.setor !== "VIDROS") return false;
       // modelo principal escolhido no gráfico de modelo (drill): filtra o painel por aquele modelo
       if (estado.modeloExpandido != null && modeloPrincipal(p) !== estado.modeloExpandido) return false;
