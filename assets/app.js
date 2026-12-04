@@ -610,7 +610,7 @@
     limpar.addEventListener("click", () => {
       for (const k of CAMPOS_MULTI) if (Array.isArray(estado[k])) estado[k].length = 0;
       Object.assign(estado, { situacao: null, pend: "", statusRegulacao: "", busca: "", dataDe: "", dataAte: "",
-                              soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soAtrasados: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false });
+                              soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soAtrasados: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false });
       for (const id in estado._multi) estado._multi[id].sincroniza();
       for (const k in selects) { const s = selects[k]; if (s.tagName === "INPUT") s.value = ""; }
       aoMudar();
@@ -669,6 +669,7 @@
       if (temFil(estado.cobertura) && !casa(estado.cobertura, p.cobertura || "")) return false;
       if (temFil(estado.marca) && !casa(estado.marca, p.marca || "")) return false;
       if (temFil(estado.modelo) && !casa(estado.modelo, p.modelo || "")) return false;
+      if (estado.soVidros && p.evento !== "VIDROS" && p.setor !== "VIDROS") return false;
       if (temFil(estado.uf) && !casa(estado.uf, p.uf || "")) return false;
       if (temFil(estado.cidade) && !casa(estado.cidade, p.cidade || "")) return false;
       if (temFil(estado.cooperativa) && !casa(estado.cooperativa, p.cooperativa || "")) return false;
@@ -818,7 +819,9 @@
     // Campos de filtro multivalorados (Onda 3): arrays — [] = sem filtro.
     const estado = { pessoa: [], reguladorAnalista: [], regDim: "orcamentista", situacao: null, pend: "", statusRegulacao: "", busca: "", setor: [], fsiga: [], fsga: [],
                      evento: [], cobertura: [], marca: [], modelo: [], uf: [], cidade: [], cooperativa: [], consultor: [], tarefa: [], competencia: [], motivoNeg: [], dataCampo: "dataComunicado", dataDe: "", dataAte: "",
-                     soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, vidrosMarca: false, vidrosModelo: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false };
+                     soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false };
+
+    const botoesVidros = [];   // botões "Só vidros" (marca/modelo) — sincronizados com estado.soVidros
 
     // edição inline (ex.: Data da Vistoria Inicial no dashboard dos reguladores) -> grava no Sheets
     let salvando = false;
@@ -906,17 +909,18 @@
       cards.coop = cartao("cinco", "Por cooperativa", "Distribuição por cooperativa. Clique para filtrar.");
       cards.matriz = cartao("sete", "Status no SIGA × status no SGA", "Quantos eventos em cada combinação. Clique em uma célula para filtrar.");
       cards.motivos = cartao("cinco", "Motivos de negativa", "Classificação dos eventos negados no SIGA ou no SGA.");
-      // toggle "Só vidros" nos cartões de marca e modelo
-      togglVidros(cards.marca.c, "vidrosMarca");
-      togglVidros(cards.modelo.c, "vidrosModelo");
+      // "Só vidros": filtra TODO o painel (lista + gráficos) para eventos de vidros.
+      togglVidros(cards.marca.c);
+      togglVidros(cards.modelo.c);
       grade.append(cards.mes.c, cards.setor.c, cards.evento.c, cards.marca.c, cards.modelo.c,
                    cards.estado.c, cards.cidade.c, cards.coop.c, cards.matriz.c, cards.motivos.c);
     }
-    function togglVidros(card, chave) {
+    function togglVidros(card) {
       const t = el("div", { class: "alternar-dim", role: "group", "aria-label": "Filtrar por vidros" });
-      const b = el("button", { type: "button", "data-chave": chave }, "Só vidros");
+      const b = el("button", { type: "button", title: "Mostra só eventos de vidros em todo o painel", "aria-pressed": "false" }, "Só vidros");
       t.append(b);
-      b.addEventListener("click", () => { estado[chave] = !estado[chave]; b.classList.toggle("ativo", estado[chave]); atualizar(); });
+      b.addEventListener("click", () => { estado.soVidros = !estado.soVidros; atualizar(); });
+      botoesVidros.push(b);
       card.classList.add("com-alternar");
       card.insertBefore(t, card.firstChild);
     }
@@ -934,6 +938,7 @@
       const acompanharDiretoria = chave === "reguladores" && (Array.isArray(estado.tarefa) ? estado.tarefa : [estado.tarefa]).some((t) => tarefasDiretoria.has(statusNorm(t)));
       const linhasTabela = aplicarFiltros(dados.processos, cfg, dados, estado).filter((p) => acompanharDiretoria || !acompanhamentoDiretoria(p));
       const linhas = chave === "reguladores" ? linhasTabela.filter((p) => !acompanhamentoDiretoria(p)) : linhasTabela;
+      for (const b of botoesVidros) { b.classList.toggle("ativo", estado.soVidros); b.setAttribute("aria-pressed", String(!!estado.soVidros)); }
       if (cards.especiais) {
         const vistos = new Set();
         const especiais = dados.processos.filter((p) => {
@@ -1036,12 +1041,9 @@
         barrasPorCampo(cards.setor.corpo, linhas, (p) => p.setor, (dados.listas.setores || []).slice(), (k) => { alterna(estado.setor, k); sincFiltros(); atualizar(); }, estado, "setor");
         const togFiltro = (chave) => (k) => { alterna(estado[chave], k); sincFiltros(); atualizar(); };
         barrasPorCampo(cards.evento.corpo, linhas, (p) => p.evento || "", (dados.listas.eventos || []).slice(), togFiltro("evento"), estado, "evento");
-        // marca e modelo com opção "só vidros"
-        const soVidros = (p) => p.evento === "VIDROS" || p.setor === "VIDROS";
-        const linhasMarca = estado.vidrosMarca ? linhas.filter(soVidros) : linhas;
-        const linhasModelo = estado.vidrosModelo ? linhas.filter(soVidros) : linhas;
-        barrasPorCampo(cards.marca.corpo, linhasMarca, (p) => p.marca || "", (dados.listas.marcas || []).slice(), togFiltro("marca"), estado, "marca");
-        modeloVeiculo(cards.modelo.corpo, linhasModelo, estado, atualizar, sincFiltros);
+        // marca e modelo: "Só vidros" já filtra todo o painel (linhas), então usam linhas direto
+        barrasPorCampo(cards.marca.corpo, linhas, (p) => p.marca || "", (dados.listas.marcas || []).slice(), togFiltro("marca"), estado, "marca");
+        modeloVeiculo(cards.modelo.corpo, linhas, estado, atualizar, sincFiltros);
         barrasPorCampo(cards.estado.corpo, linhas, (p) => p.uf || "", null, togFiltro("uf"), estado, "uf", 14);
         barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFiltro("cidade"), estado, "cidade", 12);
         barrasPorCampo(cards.coop.corpo, linhas, (p) => p.cooperativa || "", (dados.listas.cooperativas || []).slice(), togFiltro("cooperativa"), estado, "cooperativa");
