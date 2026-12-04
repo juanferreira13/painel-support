@@ -418,36 +418,37 @@
   // Modelo principal do veículo = 1ª palavra do modelo (ex.: "GOL 1.6 2010" -> "GOL").
   const modeloPrincipal = (p) => { const m = String(p.modelo || "").trim(); return m ? m.split(/\s+/)[0] : ""; };
   // Gráfico de modelo em dois níveis (item 2.6): por modelo principal e, ao clicar num
-  // modelo, as suas versões — o operador escolhe a versão, que vira o filtro de modelo.
+  // modelo, FILTRA o painel por aquele modelo e abre as versões — o operador pode então
+  // clicar numa versão para refinar o filtro. "Voltar" remove o filtro de modelo.
   function modeloVeiculo(corpo, processos, estado, aoAtualizar, aoSincronizar) {
     const ordenar = (n) => [...n.keys()].sort((a, b) => (n.get(b) - n.get(a)) || String(a).localeCompare(String(b), "pt-BR"));
+    const limparModelo = () => { if (Array.isArray(estado.modelo)) estado.modelo.length = 0; };
     const exp = estado.modeloExpandido;
     if (exp != null) {
-      // nível 2: versões do modelo principal escolhido
+      // nível 2: versões do modelo escolhido (o painel já está filtrado por este modelo)
       const doModelo = processos.filter((p) => modeloPrincipal(p) === exp);
       const n = new Map();
       for (const p of doModelo) { const k = String(p.modelo || "").trim(); n.set(k, (n.get(k) || 0) + 1); }
       const itens = ordenar(n).map((k) => ({ chave: k, nome: k === "" ? "(não preenchido)" : k, valor: n.get(k), ativa: casa(estado.modelo, k) }));
       const topo = el("div", { style: "display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap" });
       const voltar = el("button", { class: "botao claro", type: "button" }, "← Modelos");
-      voltar.addEventListener("click", () => { estado.modeloExpandido = null; aoAtualizar(); });
-      topo.append(voltar, el("strong", null, exp), el("span", { class: "sub" }, "— escolha a versão para filtrar"));
+      voltar.addEventListener("click", () => { estado.modeloExpandido = null; limparModelo(); if (aoSincronizar) aoSincronizar(); aoAtualizar(); });
+      topo.append(voltar, el("strong", null, exp === "" ? "(não preenchido)" : exp), el("span", { class: "sub" }, "— filtrando; clique numa versão para refinar"));
       const cx = el("div");
       corpo.replaceChildren(topo, cx);
       G.barras(cx, itens, doModelo.length, (k) => { alterna(estado.modelo, k); if (aoSincronizar) aoSincronizar(); aoAtualizar(); });
       return;
     }
-    // nível 1: por modelo principal (clique abre as versões daquele modelo)
+    // nível 1: por modelo principal (clique filtra o painel por aquele modelo e abre as versões)
     const n = new Map();
     for (const p of processos) { const k = modeloPrincipal(p); n.set(k, (n.get(k) || 0) + 1); }
     const chaves = ordenar(n);
-    const temSel = (prin) => (Array.isArray(estado.modelo) ? estado.modelo : []).some((m) => modeloPrincipal({ modelo: m }) === prin);
     const LIM = 12, verTodos = !!estado._modeloVerTodos;
     const mostra = verTodos ? chaves : chaves.slice(0, LIM);
-    const itens = mostra.map((k) => ({ chave: k, nome: k === "" ? "(não preenchido)" : k, valor: n.get(k), ativa: temSel(k) }));
+    const itens = mostra.map((k) => ({ chave: k, nome: k === "" ? "(não preenchido)" : k, valor: n.get(k) }));
     const cx = el("div");
     corpo.replaceChildren(cx);
-    G.barras(cx, itens, processos.length, (k) => { estado.modeloExpandido = k; aoAtualizar(); });
+    G.barras(cx, itens, processos.length, (k) => { estado.modeloExpandido = k; limparModelo(); if (aoSincronizar) aoSincronizar(); aoAtualizar(); });
     if (chaves.length > LIM) {
       const mais = el("button", { class: "botao claro", type: "button", style: "margin-top:8px" }, verTodos ? "▲ ver menos" : `▼ ver todos (${chaves.length})`);
       mais.addEventListener("click", () => { estado._modeloVerTodos = !verTodos; aoAtualizar(); });
@@ -670,6 +671,8 @@
       if (temFil(estado.marca) && !casa(estado.marca, p.marca || "")) return false;
       if (temFil(estado.modelo) && !casa(estado.modelo, p.modelo || "")) return false;
       if (estado.soVidros && p.evento !== "VIDROS" && p.setor !== "VIDROS") return false;
+      // modelo principal escolhido no gráfico de modelo (drill): filtra o painel por aquele modelo
+      if (estado.modeloExpandido != null && modeloPrincipal(p) !== estado.modeloExpandido) return false;
       if (temFil(estado.uf) && !casa(estado.uf, p.uf || "")) return false;
       if (temFil(estado.cidade) && !casa(estado.cidade, p.cidade || "")) return false;
       if (temFil(estado.cooperativa) && !casa(estado.cooperativa, p.cooperativa || "")) return false;
@@ -903,7 +906,7 @@
       cards.setor = cartao("cinco", "Por setor", "Distribuição dos eventos entre os setores. Clique para filtrar.");
       cards.evento = cartao("cinco", "Por evento", "Tipo de evento do sinistro. Clique para filtrar.");
       cards.marca = cartao("cinco", "Por marca do veículo", "Clique para filtrar.");
-      cards.modelo = cartao("cinco", "Por modelo do veículo", "Clique num modelo para ver as versões e escolher.");
+      cards.modelo = cartao("cinco", "Por modelo do veículo", "Clique num modelo para filtrar e ver as versões.");
       cards.estado = cartao("cinco", "Por estado (UF)", "Distribuição por UF. Clique para filtrar.");
       cards.cidade = cartao("sete", "Por cidade", "Principais cidades. Clique para filtrar.");
       cards.coop = cartao("cinco", "Por cooperativa", "Distribuição por cooperativa. Clique para filtrar.");
