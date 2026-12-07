@@ -16,7 +16,7 @@
   const casa = (v, x) => (Array.isArray(v) ? v.includes(x) : v === x);
   const alterna = (arr, k) => { const i = arr.indexOf(k); if (i >= 0) arr.splice(i, 1); else arr.push(k); };
   const porArr = (arr, ...vals) => { arr.length = 0; for (const v of vals) arr.push(v); };
-  const CAMPOS_MULTI = ["pessoa", "reguladorAnalista", "setor", "fsiga", "fsga", "evento", "cobertura", "marca", "modelo", "uf", "cidade", "cooperativa", "consultor", "tarefa", "competencia", "motivoNeg"];
+  const CAMPOS_MULTI = ["pessoa", "reguladorAnalista", "setor", "fsiga", "fsga", "evento", "cobertura", "marca", "modelo", "uf", "cidade", "cooperativa", "oficina", "consultor", "tarefa", "competencia", "motivoNeg"];
   // Estilo do popover de múltipla seleção (injetado uma vez, pra não mexer no estilo.css).
   function garantirEstiloMulti() {
     if (document.getElementById("gs-multi-css")) return;
@@ -610,20 +610,20 @@
     selects.busca = busca;
     let timer = 0;
     busca.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(aoMudar, 180); });
-    // Consultores: filtro dedicado por nº de processo (protocolo SIGA ou SGA) — casa SÓ nos protocolos,
-    // diferente do "Buscar" acima (que também pega nome e placa).
+    // Consultores: filtro por Oficina. A lista é a UNIÃO das oficinas do SIGA (p.oficina) e do
+    // SGA (p.oficinaSga); casar em qualquer um dos lados (ver aplicarFiltros) mostra todos os
+    // processos vinculados à oficina, mesmo os divergentes (vinculados só em um dos sistemas).
     if (cfg.chave === "consultores") {
-      const proc = el("input", { type: "search", placeholder: "nº do protocolo SIGA ou SGA" });
-      proc.value = estado.processo || "";
-      const labP = el("label", { class: "campo" }, "Processo"); labP.append(proc); w.append(labP);
-      selects.processo = proc;
-      let timerP = 0;
-      proc.addEventListener("input", () => { clearTimeout(timerP); timerP = setTimeout(aoMudar, 180); });
+      const oficinas = [...new Set(dados.processos
+        .flatMap((p) => [p.oficina, p.oficinaSga])
+        .map((o) => (o == null ? "" : String(o)))
+        .filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+      if (oficinas.length) campoMulti("oficina", "Oficina", [["", "Todas"], ...oficinas.map((o) => [o, o])], estado.oficina);
     }
     const limpar = el("button", { class: "botao claro", type: "button" }, "Limpar filtros");
     limpar.addEventListener("click", () => {
       for (const k of CAMPOS_MULTI) if (Array.isArray(estado[k])) estado[k].length = 0;
-      Object.assign(estado, { situacao: null, pend: "", statusRegulacao: "", busca: "", processo: "", dataDe: "", dataAte: "",
+      Object.assign(estado, { situacao: null, pend: "", statusRegulacao: "", busca: "", dataDe: "", dataAte: "",
                               soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soAtrasados: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false });
       for (const id in estado._multi) estado._multi[id].sincroniza();
       for (const k in selects) { const s = selects[k]; if (s.tagName === "INPUT") s.value = ""; }
@@ -644,7 +644,6 @@
     if (s.dataDe) estado.dataDe = s.dataDe.value;
     if (s.dataAte) estado.dataAte = s.dataAte.value;
     estado.busca = s.busca.value.trim();
-    if (s.processo) estado.processo = s.processo.value.trim();
   }
   // Etapa (ex.: vistoria inicial dos reguladores) — agrupa várias tarefas.
   // Devolve o rótulo curto da tarefa dentro da etapa, ou "" se o processo não está na etapa.
@@ -724,10 +723,9 @@
         const alvo = GS.semAcento([p.protocoloSiga, p.protocoloSga, p.nome, p.placaSiga, (p.placaSiga || "").replace("-", "")].join(" "));
         if (!alvo.includes(termo)) return false;
       }
-      if (estado.processo) {   // filtro dedicado dos consultores: casa só nos protocolos SIGA/SGA
-        const q = norm(estado.processo).replace(/\s+/g, "");
-        if (q && !norm(p.protocoloSiga).replace(/\s+/g, "").includes(q) && !norm(p.protocoloSga).replace(/\s+/g, "").includes(q)) return false;
-      }
+      // Oficina (consultores): casa no lado SIGA (p.oficina) OU no SGA (p.oficinaSga), então o
+      // processo aparece mesmo quando a oficina está vinculada só em um dos sistemas (divergente).
+      if (temFil(estado.oficina) && !casa(estado.oficina, p.oficina || "") && !casa(estado.oficina, p.oficinaSga || "")) return false;
       return true;
     });
   }
@@ -838,8 +836,8 @@
       : d;
     dados = limitarSetor(dados);
     // Campos de filtro multivalorados (Onda 3): arrays — [] = sem filtro.
-    const estado = { pessoa: [], reguladorAnalista: [], regDim: "orcamentista", situacao: null, pend: "", statusRegulacao: "", busca: "", processo: "", setor: [], fsiga: [], fsga: [],
-                     evento: [], cobertura: [], marca: [], modelo: [], uf: [], cidade: [], cooperativa: [], consultor: [], tarefa: [], competencia: [], motivoNeg: [], dataCampo: "dataComunicado", dataDe: "", dataAte: "",
+    const estado = { pessoa: [], reguladorAnalista: [], regDim: "orcamentista", situacao: null, pend: "", statusRegulacao: "", busca: "", setor: [], fsiga: [], fsga: [],
+                     evento: [], cobertura: [], marca: [], modelo: [], uf: [], cidade: [], cooperativa: [], oficina: [], consultor: [], tarefa: [], competencia: [], motivoNeg: [], dataCampo: "dataComunicado", dataDe: "", dataAte: "",
                      soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false };
 
     const botoesVidros = [];   // botões "Só vidros" (marca/modelo) — sincronizados com estado.soVidros
