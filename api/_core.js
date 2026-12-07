@@ -72,15 +72,21 @@ const nomeValido = (v) => { const s = trim(v); return /[A-Za-zÀ-ÿ]/.test(s) &&
 function paraIso(v) {
   const s = trim(v);
   if (!s) return "";
+  let iso = "";
   let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
-  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
   if (m) {
-    let [_, d, mo, a] = m;
-    if (a.length === 2) a = (Number(a) > 70 ? "19" : "20") + a;
-    return `${a}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
+    iso = `${m[1]}-${m[2]}-${m[3]}`;
+  } else {
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+    if (m) {
+      let [_, d, mo, a] = m;
+      if (a.length === 2) a = (Number(a) > 70 ? "19" : "20") + a;
+      iso = `${a}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
+    }
   }
-  return "";
+  // "data zero" (0000-00-00, 00/00/0000) é marcador de "sem data" no SGA, não uma data real.
+  if (!iso || iso.startsWith("0000") || iso.includes("-00-") || iso.endsWith("-00")) return "";
+  return iso;
 }
 // formata CPF/CNPJ quando vier limpo (14/11 dígitos); senão devolve como está
 function cnpjFmt(v) {
@@ -217,6 +223,10 @@ const chaveProcesso = (protocolo, cobertura, nome) => {
 // status pedidos e nunca supõe status, tarefa ou protocolo SIGA inexistentes.
 export function incorporarStatusSga(processos, tabela) {
   const get = indexador(tabela[0] || []);
+  // "DATA DA AUTORIZACAO" vem com as letras espaçadas no cabeçalho do SGA; casa "espremendo"
+  // o cabeçalho (só A-Z0-9), igual ao tratamento de "DATA DA ANALISE DO REGULADOR".
+  const iAutorizacaoSga = (tabela[0] || []).findIndex((v) => norm(v).replace(/[^A-Z0-9]/g, "") === "DATADAAUTORIZACAO");
+  const dataAutorizadoSga = (linha) => (iAutorizacaoSga >= 0 ? paraIso(linha[iAutorizacaoSga]) : "");
   const porChave = new Map();
   for (const p of processos) {
     const k = chaveProcesso(p.protocoloSga, p.cobertura, p.nome);
@@ -254,7 +264,7 @@ export function incorporarStatusSga(processos, tabela) {
       cidade: trim(g("ASSOCIADO CIDADE")), uf: norm(g("ASSOCIADO ESTADO")),
       cooperativa: trim(g("COOPERATIVA")), participacao: paraNumero(g("PARTICIPAÇÃO", "PARTICIPACAO")),
       dataComunicado, competencia: dataComunicado ? dataComunicado.slice(0, 7) : "",
-      dataAutorizado: paraIso(g("DATA DA AUTORIZACAO", "DATA DA AUTORIZAÇÃO")),
+      dataAutorizado: dataAutorizadoSga(linha),
       dataEvento: paraIso(g("DATA EVENTO")), marca: norm(g("MARCA VEICULO")), modelo: norm(g("MODELO VEICULO")),
       veiculo: trim(g("MODELO VEICULO")), oficinaSga: trim(g("NOME FANTASIA OFICINA", "NOME FANTASIA FORNECEDOR", "NOME FORNECEDOR", "NOME FANTASIA")),
       campoAdicional: trim(g("CAMPO ADICIONAL EVENTO")), consultor: trim(g("VOLUNTARIO", "VOLUNTÁRIO")),
@@ -308,6 +318,7 @@ export function incorporarStatusSga(processos, tabela) {
       cidade: trim(g("ASSOCIADO CIDADE")), uf: norm(g("ASSOCIADO ESTADO")),
       cooperativa: trim(g("COOPERATIVA")), participacao: paraNumero(g("PARTICIPAÇÃO", "PARTICIPACAO")),
       dataComunicado, competencia: dataComunicado ? dataComunicado.slice(0, 7) : "",
+      dataAutorizado: dataAutorizadoSga(linha),
       dataEvento: paraIso(g("DATA EVENTO")),
       marca: norm(g("MARCA VEICULO")), modelo: norm(g("MODELO VEICULO")), veiculo: trim(g("MODELO VEICULO")),
       oficinaSga: trim(g("NOME FANTASIA OFICINA", "NOME FANTASIA FORNECEDOR", "NOME FORNECEDOR", "NOME FANTASIA")),
@@ -469,6 +480,7 @@ export async function carregarTudo(cfg) {
   // Reúne dados de cada item SGA pela chave composta, sem misturar associado e terceiro.
   const getSga = indexador(sga[0] || []), itensSga = new Map(), analisesSga = [];
   const colDataAnalise = (sga[0] || []).findIndex((v) => norm(v).replace(/[^A-Z0-9]/g, '') === 'DATADAANALISEDOREGULADOR');
+  const colDataAutoriz = (sga[0] || []).findIndex((v) => norm(v).replace(/[^A-Z0-9]/g, '') === 'DATADAAUTORIZACAO');
   for (const linha of sga.slice(1)) {
     const g = (...n) => getSga(linha, ...n);
     const k = chaveProcesso(g('PROTOCOLO'), g('TIPO EVENTO'), g('NOME TERCEIRO') || g('NOME ASSOCIADO'));
@@ -484,6 +496,7 @@ export async function carregarTudo(cfg) {
     p.analista = trim(g('ANALISTA RESPONSAVEL', 'ANALISTA RESPONSÁVEL')) || p.analista;
     p.oficinaSga = trim(g('NOME FANTASIA OFICINA', 'NOME FANTASIA FORNECEDOR', 'NOME FORNECEDOR', 'NOME FANTASIA')) || p.oficinaSga;
     p.cnpj = trim(g('CNPJ', 'CPF/CNPJ')) || p.cnpj;
+    if (colDataAutoriz >= 0) { const d = paraIso(itens[0][colDataAutoriz]); if (d) p.dataAutorizado = d; }  // data da autorização vem do SGA
   }
   incorporarStatusSga(processos, sga);
 

@@ -182,9 +182,10 @@ test('negados do SGA entram por protocolo (associado+terceiro=1), sem duplicar n
   const processos = [{ protocoloSga: 'P3', protocoloSiga: '2026-003', cobertura: 'ASSOCIADO', nome: 'Dan',
     statusSga: 'EM ANDAMENTO', statusSiga: 'EM ANDAMENTO', setor: 'ANALISTAS', _negado: false }];
   const cab = ['PROTOCOLO', 'TIPO EVENTO', 'MOTIVO EVENTO', 'NOME ASSOCIADO', 'NOME TERCEIRO', 'PLACA', 'PLACA TERCEIRO',
-    'ASSOCIADO CIDADE', 'ASSOCIADO ESTADO', 'SITUACAO EVENTO', 'MOTIVO NEGADO', 'DATA COMUNICADO EVENTO'];
+    'ASSOCIADO CIDADE', 'ASSOCIADO ESTADO', 'SITUACAO EVENTO', 'MOTIVO NEGADO', 'DATA COMUNICADO EVENTO',
+    'D A T A D A A U T O R I Z A C A O'];
   const linhas = [cab,
-    ['P1', 'ASSOCIADO', 'COLISÃO', 'Alice', '', 'ABC1234', '', 'BRASÍLIA', 'DF', 'NEGADO', 'CULPA EXCLUSIVA', '10/03/2026'],
+    ['P1', 'ASSOCIADO', 'COLISÃO', 'Alice', '', 'ABC1234', '', 'BRASÍLIA', 'DF', 'NEGADO', 'CULPA EXCLUSIVA', '10/03/2026', '12/03/2026'],
     ['P1', 'TERCEIRO', 'COLISÃO', '', 'Bruno', 'ABC1234', 'DEF1234', 'BRASÍLIA', 'DF', 'NEGADO', 'CULPA EXCLUSIVA', '10/03/2026'],
     ['P2', 'ASSOCIADO', 'VIDROS', 'Carla', '', 'GHI1234', '', 'GOIÂNIA', 'GO', 'NEGADO', '', '05/02/2025'],
     ['P3', 'ASSOCIADO', 'FURTO', 'Dan', '', 'JKL1234', '', 'SÃO PAULO', 'SP', 'NEGADO', '', '01/01/2026'],
@@ -207,6 +208,7 @@ test('negados do SGA entram por protocolo (associado+terceiro=1), sem duplicar n
   assert.equal(p1.statusSiga, '');
   assert.equal(p1.setor, 'SEM SETOR SIGA');
   assert.equal(p1.competencia, '2026-03');
+  assert.equal(p1.dataAutorizado, '2026-03-12');   // casa o cabeçalho "espaçado" DATA DA AUTORIZACAO
   // negados do SGA não entram em nenhum dashboard de setor (só no geral)
   for (const p of criados) {
     assert.equal(GRUPOS.analistas(p), false);
