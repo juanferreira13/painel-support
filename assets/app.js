@@ -610,10 +610,20 @@
     selects.busca = busca;
     let timer = 0;
     busca.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(aoMudar, 180); });
+    // Consultores: filtro dedicado por nº de processo (protocolo SIGA ou SGA) — casa SÓ nos protocolos,
+    // diferente do "Buscar" acima (que também pega nome e placa).
+    if (cfg.chave === "consultores") {
+      const proc = el("input", { type: "search", placeholder: "nº do protocolo SIGA ou SGA" });
+      proc.value = estado.processo || "";
+      const labP = el("label", { class: "campo" }, "Processo"); labP.append(proc); w.append(labP);
+      selects.processo = proc;
+      let timerP = 0;
+      proc.addEventListener("input", () => { clearTimeout(timerP); timerP = setTimeout(aoMudar, 180); });
+    }
     const limpar = el("button", { class: "botao claro", type: "button" }, "Limpar filtros");
     limpar.addEventListener("click", () => {
       for (const k of CAMPOS_MULTI) if (Array.isArray(estado[k])) estado[k].length = 0;
-      Object.assign(estado, { situacao: null, pend: "", statusRegulacao: "", busca: "", dataDe: "", dataAte: "",
+      Object.assign(estado, { situacao: null, pend: "", statusRegulacao: "", busca: "", processo: "", dataDe: "", dataAte: "",
                               soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soAtrasados: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false });
       for (const id in estado._multi) estado._multi[id].sincroniza();
       for (const k in selects) { const s = selects[k]; if (s.tagName === "INPUT") s.value = ""; }
@@ -634,6 +644,7 @@
     if (s.dataDe) estado.dataDe = s.dataDe.value;
     if (s.dataAte) estado.dataAte = s.dataAte.value;
     estado.busca = s.busca.value.trim();
+    if (s.processo) estado.processo = s.processo.value.trim();
   }
   // Etapa (ex.: vistoria inicial dos reguladores) — agrupa várias tarefas.
   // Devolve o rótulo curto da tarefa dentro da etapa, ou "" se o processo não está na etapa.
@@ -712,6 +723,10 @@
       if (termo) {
         const alvo = GS.semAcento([p.protocoloSiga, p.protocoloSga, p.nome, p.placaSiga, (p.placaSiga || "").replace("-", "")].join(" "));
         if (!alvo.includes(termo)) return false;
+      }
+      if (estado.processo) {   // filtro dedicado dos consultores: casa só nos protocolos SIGA/SGA
+        const q = norm(estado.processo).replace(/\s+/g, "");
+        if (q && !norm(p.protocoloSiga).replace(/\s+/g, "").includes(q) && !norm(p.protocoloSga).replace(/\s+/g, "").includes(q)) return false;
       }
       return true;
     });
@@ -823,7 +838,7 @@
       : d;
     dados = limitarSetor(dados);
     // Campos de filtro multivalorados (Onda 3): arrays — [] = sem filtro.
-    const estado = { pessoa: [], reguladorAnalista: [], regDim: "orcamentista", situacao: null, pend: "", statusRegulacao: "", busca: "", setor: [], fsiga: [], fsga: [],
+    const estado = { pessoa: [], reguladorAnalista: [], regDim: "orcamentista", situacao: null, pend: "", statusRegulacao: "", busca: "", processo: "", setor: [], fsiga: [], fsga: [],
                      evento: [], cobertura: [], marca: [], modelo: [], uf: [], cidade: [], cooperativa: [], consultor: [], tarefa: [], competencia: [], motivoNeg: [], dataCampo: "dataComunicado", dataDe: "", dataAte: "",
                      soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false };
 
