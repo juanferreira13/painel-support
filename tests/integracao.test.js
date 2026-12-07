@@ -178,6 +178,43 @@ test('inclui somente os três status do SGA, sem duplicar ou inventar informaç�
   assert.equal(processos.find((p) => p.nome === 'Carla').statusSga, 'ONLINE');
 });
 
+test('negados do SGA entram por protocolo (associado+terceiro=1), sem duplicar nem poluir setores', () => {
+  const processos = [{ protocoloSga: 'P3', protocoloSiga: '2026-003', cobertura: 'ASSOCIADO', nome: 'Dan',
+    statusSga: 'EM ANDAMENTO', statusSiga: 'EM ANDAMENTO', setor: 'ANALISTAS', _negado: false }];
+  const cab = ['PROTOCOLO', 'TIPO EVENTO', 'MOTIVO EVENTO', 'NOME ASSOCIADO', 'NOME TERCEIRO', 'PLACA', 'PLACA TERCEIRO',
+    'ASSOCIADO CIDADE', 'ASSOCIADO ESTADO', 'SITUACAO EVENTO', 'MOTIVO NEGADO', 'DATA COMUNICADO EVENTO'];
+  const linhas = [cab,
+    ['P1', 'ASSOCIADO', 'COLISÃO', 'Alice', '', 'ABC1234', '', 'BRASÍLIA', 'DF', 'NEGADO', 'CULPA EXCLUSIVA', '10/03/2026'],
+    ['P1', 'TERCEIRO', 'COLISÃO', '', 'Bruno', 'ABC1234', 'DEF1234', 'BRASÍLIA', 'DF', 'NEGADO', 'CULPA EXCLUSIVA', '10/03/2026'],
+    ['P2', 'ASSOCIADO', 'VIDROS', 'Carla', '', 'GHI1234', '', 'GOIÂNIA', 'GO', 'NEGADO', '', '05/02/2025'],
+    ['P3', 'ASSOCIADO', 'FURTO', 'Dan', '', 'JKL1234', '', 'SÃO PAULO', 'SP', 'NEGADO', '', '01/01/2026'],
+    ['P4', 'ASSOCIADO', 'COLISÃO', 'Eva', '', 'MNO1234', '', 'BELÉM', 'PA', 'FINALIZADO', '', '09/01/2026']];
+  incorporarStatusSga(processos, linhas);
+  // P1 (associado+terceiro = 1 evento) + P2 + P3 (já na base, marcado) = 3 negados; P4 (finalizado) fica fora.
+  assert.equal(processos.filter((p) => p._negado).length, 3);
+  const criados = processos.filter((p) => p._negadoSga);
+  assert.deepEqual(criados.map((p) => p.protocoloSga).sort(), ['P1', 'P2']);   // P3 só marcado
+  assert.equal(processos.filter((p) => p.protocoloSga === 'P3').length, 1);     // não duplicou o que já existia
+  const p3 = processos.find((p) => p.protocoloSga === 'P3');
+  assert.equal(p3.statusSga, 'NEGADO');
+  assert.equal(p3._negado, true);
+  const p1 = criados.find((p) => p.protocoloSga === 'P1');
+  assert.equal(p1.nome, 'Alice');            // prefere a linha do associado
+  assert.equal(p1.evento, 'COLISÃO');
+  assert.equal(p1.uf, 'DF');
+  assert.equal(p1.classif, 'CULPA EXCLUSIVA');
+  assert.equal(p1.statusSga, 'NEGADO');
+  assert.equal(p1.statusSiga, '');
+  assert.equal(p1.setor, 'SEM SETOR SIGA');
+  assert.equal(p1.competencia, '2026-03');
+  // negados do SGA não entram em nenhum dashboard de setor (só no geral)
+  for (const p of criados) {
+    assert.equal(GRUPOS.analistas(p), false);
+    assert.equal(GRUPOS.reguladores(p), false);
+    assert.equal(GRUPOS.consultores(p), false);
+  }
+});
+
 test('cruzamento preserva tarefa, consultores e cadastro completo de oficinas', async () => {
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const saJson = { client_email: 'teste@example.invalid', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };

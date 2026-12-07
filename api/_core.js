@@ -264,6 +264,58 @@ export function incorporarStatusSga(processos, tabela) {
     processos.push(p);
     porChave.set(chave, [p]);
   }
+
+  // --- Negados do SGA: traz cada EVENTO negado (por protocolo), vindo da base do SGA. ---
+  // A aba SIGA (base do painel) só tem os eventos recentes do SIGA, onde negado é raro; a
+  // negativa de verdade fica no SGA (coluna SITUACAO EVENTO = NEGADO). Aqui conta por
+  // protocolo (não por envolvido: associado + terceiro do mesmo evento = 1) e não duplica os
+  // que já estão na base — esses são apenas marcados como negados. Os demais entram como item
+  // só-SGA, sem setor do SIGA, aparecendo no painel geral sem poluir os dashboards de setor.
+  const porProtocoloSga = new Map();
+  for (const p of processos) {
+    const k = norm(p.protocoloSga);
+    if (k) (porProtocoloSga.get(k) || porProtocoloSga.set(k, []).get(k)).push(p);
+  }
+  const repNegado = new Map();   // protocolo -> { linha, associado } (prefere a linha do associado)
+  for (const linha of tabela.slice(1)) {
+    if (norm(get(linha, "SITUACAO EVENTO", "SITUAÇÃO EVENTO")) !== "NEGADO") continue;
+    const prot = norm(get(linha, "PROTOCOLO"));
+    if (!prot) continue;
+    const associado = !trim(get(linha, "NOME TERCEIRO"));
+    const atual = repNegado.get(prot);
+    if (!atual || (associado && !atual.associado)) repNegado.set(prot, { linha, associado });
+  }
+  for (const { linha } of repNegado.values()) {
+    const g = (...nomes) => get(linha, ...nomes);
+    const prot = norm(g("PROTOCOLO"));
+    const existentes = porProtocoloSga.get(prot);
+    if (existentes) {   // já está na base: só marca como negado, não duplica
+      for (const p of existentes) {
+        p.statusSga = "NEGADO"; p._negado = true; p._concluido = false;
+        if (p.setor === "REGULADORES") p.statusRegulacao = "Negado";
+      }
+      continue;
+    }
+    const terceiro = !!trim(g("NOME TERCEIRO"));
+    const dataComunicado = paraIso(g("DATA COMUNICADO EVENTO"));
+    processos.push({
+      ...mapProcessoSiga(() => ""),
+      setor: "SEM SETOR SIGA", protocoloSiga: "", protocoloSga: trim(g("PROTOCOLO")),
+      nome: trim(g("NOME ASSOCIADO")) || trim(g("NOME TERCEIRO")),
+      evento: norm(g("MOTIVO EVENTO")), statusSga: "NEGADO", statusSiga: "",
+      placaSiga: "", placaSga: trim(terceiro ? g("PLACA TERCEIRO") : g("PLACA")),
+      analista: trim(g("ANALISTA RESPONSAVEL", "ANALISTA RESPONSÁVEL")),
+      cidade: trim(g("ASSOCIADO CIDADE")), uf: norm(g("ASSOCIADO ESTADO")),
+      cooperativa: trim(g("COOPERATIVA")), participacao: paraNumero(g("PARTICIPAÇÃO", "PARTICIPACAO")),
+      dataComunicado, competencia: dataComunicado ? dataComunicado.slice(0, 7) : "",
+      dataEvento: paraIso(g("DATA EVENTO")),
+      marca: norm(g("MARCA VEICULO")), modelo: norm(g("MODELO VEICULO")), veiculo: trim(g("MODELO VEICULO")),
+      oficinaSga: trim(g("NOME FANTASIA OFICINA", "NOME FANTASIA FORNECEDOR", "NOME FORNECEDOR", "NOME FANTASIA")),
+      classif: trim(g("MOTIVO NEGADO", "CLASSIFICACAO")),
+      cnpj: trim(g("CNPJ", "CPF/CNPJ")), consultor: trim(g("VOLUNTARIO", "VOLUNTÁRIO")),
+      diasAberto: null, _somenteSGA: true, _negadoSga: true, _negado: true, _concluido: false,
+    });
+  }
   return processos;
 }
 
