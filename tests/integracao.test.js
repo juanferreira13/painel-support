@@ -178,7 +178,7 @@ test('inclui somente os três status do SGA, sem duplicar ou inventar informaç�
   assert.equal(processos.find((p) => p.nome === 'Carla').statusSga, 'ONLINE');
 });
 
-test('negados do SGA entram por protocolo (associado+terceiro=1), sem duplicar, no dashboard dos analistas', () => {
+test('negados do SGA entram por protocolo (associado+terceiro=1), sem duplicar, em todos os setores', () => {
   const processos = [{ protocoloSga: 'P3', protocoloSiga: '2026-003', cobertura: 'ASSOCIADO', nome: 'Dan',
     statusSga: 'EM ANDAMENTO', statusSiga: 'EM ANDAMENTO', setor: 'ANALISTAS', _negado: false }];
   const cab = ['PROTOCOLO', 'TIPO EVENTO', 'MOTIVO EVENTO', 'NOME ASSOCIADO', 'NOME TERCEIRO', 'PLACA', 'PLACA TERCEIRO',
@@ -211,13 +211,14 @@ test('negados do SGA entram por protocolo (associado+terceiro=1), sem duplicar, 
   assert.equal(p1.dataAutorizado, '2026-03-12');   // casa o cabeçalho "espaçado" DATA DA AUTORIZACAO
   const p2 = criados.find((p) => p.protocoloSga === 'P2');
   assert.equal(p2.setor, 'VIDROS');                // vidros -> setor VIDROS
-  // negado = encerramento: some do SIGA e fica no SGA; aparece no dashboard dos analistas
-  // (vidros no mesmo dashboard), puxado do SGA — mas fora de reguladores/consultores.
+  // negado = encerramento (some do SIGA, fica no SGA): aparece em TODOS os dashboards de setor,
+  // puxado do SGA. Exceção: vidros fica fora de consultores (vidros não passa por consultores).
   for (const p of criados) {
     assert.equal(GRUPOS.analistas(p), true);
-    assert.equal(GRUPOS.reguladores(p), false);
-    assert.equal(GRUPOS.consultores(p), false);
+    assert.equal(GRUPOS.reguladores(p), true);
   }
+  assert.equal(GRUPOS.consultores(p1), true);      // colisão -> entra em consultores
+  assert.equal(GRUPOS.consultores(p2), false);     // vidros -> fica fora de consultores
 });
 
 test('cruzamento preserva tarefa, consultores e cadastro completo de oficinas', async () => {

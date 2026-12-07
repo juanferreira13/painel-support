@@ -201,11 +201,14 @@
   GS.GERADO = { iso: GS.isoDia(d) + "T08:00", br: GS.dataBr(GS.isoDia(d)) + " 08:00" };
 
   /* ----------------------------------------------------------- API de acesso aos dados */
+  // Negado que só existe no SGA (encerrado no SIGA, sumiu de lá): aparece em TODOS os dashboards
+  // de setor, puxado do SGA. Vidros segue fora de consultores (vidros não passa por consultores).
+  const negadoSoSga = (p) => p._somenteSGA === true && p._negado === true;
   const GRUPOS = {
     sinistro: () => true,   // visão geral: todos os processos
     analistas: (p) => p.setor === "ANALISTAS" || p.setor === "VIDROS" || !!p._analistasSGA,
-    reguladores: (p) => p.setor === "REGULADORES" || p._vistoriaAnalistas === true,
-    consultores: (p) => !p._duplicadoConsultores && p.evento !== "VIDROS" && (p.porTarefa === "CONSULTORES" || (!p.porTarefa && p.setor === "CONSULTORES")),
+    reguladores: (p) => p.setor === "REGULADORES" || p._vistoriaAnalistas === true || negadoSoSga(p),
+    consultores: (p) => !p._duplicadoConsultores && p.evento !== "VIDROS" && (p.porTarefa === "CONSULTORES" || (!p.porTarefa && p.setor === "CONSULTORES") || negadoSoSga(p)),
   };
 
   // Overlay persistente (localStorage): o que o preenchimento SALVA fica aqui e os
