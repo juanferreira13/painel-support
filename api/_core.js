@@ -581,6 +581,10 @@ export async function carregarTudo(cfg) {
     const candidatas = oficinasPorDoc.get(doc(p.cnpj)) || [];
     if (candidatas.length === 1) {
       p.consultorTecnico = candidatas[0].consultor;
+      // Oficina SGA pelo cadastro (casando por CNPJ) quando o SGA não trouxe nome.
+      // Marca _oficinaSgaCadastro: é a MESMA oficina do SIGA (mesmo CNPJ), só o nome
+      // difere — então não conta como divergência de oficina no painel.
+      if (!trim(p.oficinaSga) && candidatas[0].oficina) { p.oficinaSga = candidatas[0].oficina; p._oficinaSgaCadastro = true; }
       const chave = doc(p.cnpj) + '|' + (p.protocoloSiga || p.protocoloSga);
       if (!contados.has(chave)) { contados.add(chave); candidatas[0].quantidade = (candidatas[0].quantidade || 0) + 1; }
     } else if (doc(p.cnpj)) p.consultorTecnico = "";

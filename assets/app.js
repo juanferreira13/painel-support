@@ -116,7 +116,6 @@
   };
   const negadoEmAlgumSistema = (p) => statusNorm(p.statusSiga) === "NEGADO" || statusNorm(p.statusSga) === "NEGADO";
   const motivoNegativaValido = (v) => !!norm(v) && !["NAO INFORMADO", "N/A", "NA", "#N/A", "-", "0"].includes(statusNorm(v));
-  const negadoSemMotivo = (p) => negadoEmAlgumSistema(p) && !motivoNegativaValido(p.classif);
   const acompanhamentoDiretoria = (p) => ["LAUDO DO COMITE", "ANALISAR PARECER DO COMITE"].includes(statusNorm(p.tarefa));
   const vidro = (p) => statusNorm(p.setor) === "VIDROS" || statusNorm(p.evento) === "VIDROS";
   const dataValida = (v) => {
@@ -132,7 +131,11 @@
   // Divergência REAL de oficina: nome (fantasia) preenchido nos DOIS lados e diferente.
   // Oficina em branco num dos lados (o SGA não traz oficina p/ consultores/analistas) é
   // ausência, NÃO divergência — não marca processo autorizado/consistente como divergente.
-  const oficinaDivergente = (p) => { const a = oficinaNormalizada(p.oficina), b = oficinaNormalizada(p.oficinaSga); return !!a && !!b && a !== b; };
+  const oficinaDivergente = (p) => {
+    if (p._oficinaSgaCadastro) return false;   // oficina SGA veio do cadastro (mesmo CNPJ do SIGA) = mesma oficina, só o nome difere
+    const a = oficinaNormalizada(p.oficina), b = oficinaNormalizada(p.oficinaSga);
+    return !!a && !!b && a !== b;
+  };
   // Nome fantasia da oficina de um processo: prioriza o cadastro (aba OFICINAS) casando por CNPJ
   // -> nome curto e padronizado; sem cadastro, cai p/ a oficina SGA e depois a SIGA (que às vezes
   // vem como razão social longa/truncada). Mapa CNPJ->fantasia cacheado pela fonte (listas.oficinas).
@@ -721,7 +724,6 @@
       if (estado.dataAte && (p[dcampo] || "") > estado.dataAte) return false;
       if (estado.soDivergente && !divergente(p)) return false;
       if (estado.semParticipacao && (p.participacao || 0) > 0) return false;
-      if (estado.negadoSemMotivo && !negadoSemMotivo(p)) return false;
       if (estado.semOrcamentista && !(norm(p.responsavel) === "" && !(GS.semAcento(p.tarefa).includes("ANALISE") && GS.semAcento(p.tarefa).includes("PROCESSO")))) return false;
       if (estado.semAnalista && (cfg.chave === "analistas" ? !!norm(p.analista) : !!norm(p.reguladorAnalista))) return false;
       if (estado.semAutorizacao && !(cfg.chave === "reguladores" ? semAutorizacaoRegulador(p) : semAutorizacaoVidros(p))) return false;
@@ -911,7 +913,7 @@
       else cards.cidade = cartao("cinco", "Por cidade", "Principais cidades dos processos. Clique para filtrar.");
       cards.matriz = cartao("sete", "Status no SIGA × status no SGA", "Cruzamento dos status. Em branco no SIGA indica ausência de status na fonte; clique numa célula para filtrar.");
       grade.append(cards.evento.c, cards.cobertura.c, (cfg.porTarefa ? cards.tarefaG.c : cards.cidade.c), cards.matriz.c);
-      if (cfg.temOficinas) { cards.oficinas = cartao("", "Oficinas por consultor técnico", "Quantidade de oficinas cadastradas por responsável."); grade.append(cards.oficinas.c); }
+      if (cfg.temOficinas) { cards.oficinas = cartao("", "Oficinas por consultor técnico", "Quantidade de oficinas cadastradas por consultor. Clique para filtrar."); grade.append(cards.oficinas.c); }
     } else if (cfg.modelo === "regulacao") {
       cards.status = cartao("cinco", "Por status (SGA)", "Distribuição pelo status no SGA. Clique para filtrar.");
       cards.cidade = cartao("cinco", "Por cidade", "Principais cidades dos processos. Clique para filtrar.");
@@ -1008,7 +1010,7 @@
         if (cards.cobertura) barrasPorCampo(cards.cobertura.corpo, linhas, (p) => p.cobertura || "", null, togFil("cobertura"), estado, "cobertura", 12);
         if (cards.cidade) barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFil("cidade"), estado, "cidade", 12);
         if (cards.matriz) G.matriz(cards.matriz.corpo, linhas, (p) => p.statusSiga, (p) => p.statusSga, (a, b) => { porArr(estado.fsiga, a); porArr(estado.fsga, b); sincFiltros(); atualizar(); }, "Status SIGA", "Status SGA", null, classeStatusMatriz);
-        if (cards.oficinas) barrasPorCampo(cards.oficinas.corpo, dados.listas.oficinas || [], (o) => o.consultor || '', null, null, null, null, 20);
+        if (cards.oficinas) barrasPorCampo(cards.oficinas.corpo, dados.listas.oficinas || [], (o) => norm(o.consultor || ''), null, (k) => { alterna(estado.pessoa, k); sincFiltros(); atualizar(); }, estado, "pessoa", 20);
       } else if (cfg.modelo === "regulacao") {
         barrasPorCampo(cards.status.corpo, linhas, (p) => p.statusSga || "", null, (k) => { alterna(estado.fsga, k); sincFiltros(); atualizar(); }, estado, "fsga", 12);
         if (cards.cidade) barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, (k) => { alterna(estado.cidade, k); sincFiltros(); atualizar(); }, estado, "cidade", 12);
@@ -1158,7 +1160,6 @@
         indicadorAlerta("semAnalista", "Sem analista", proprios.filter((p) => !norm(p.analista)), estado, atualizar, "info", "var(--serio)"),
         indicadorAlerta("soDivergente", "Status divergente", proprios.filter(divergente), estado, atualizar, "info", "var(--critico)"),
         indicadorAlerta("semParticipacao", "Sem participação", proprios.filter((p) => !(p.participacao > 0)), estado, atualizar, "dinheiro", "var(--critico)"),
-        indicadorAlerta("negadoSemMotivo", "Negado sem motivo", linhas.filter(negadoSemMotivo), estado, atualizar, "atraso", "var(--critico)"),
         indicadorAlerta("semAutorizacao", "Vidros sem data de autorização", linhas.filter(semAutorizacaoVidros), estado, atualizar, "atraso", "var(--critico)"),
       ];
       return [...[...contagem].sort((a, b) => b[1] - a[1]).map(([s, n]) => indicadorFixo(s, nf.format(n), 'processos no SGA', 'info')), ...alertas];
@@ -1176,11 +1177,10 @@
         b.addEventListener("click", () => { estado.pend = ativo ? "" : k; if (estado._selects && estado._selects.pend) estado._selects.pend.value = estado.pend; atualizar(); });
         itens.push(b);
       }
-      // "acusar" (clicáveis): status divergente, sem participação, negado×negado sem motivo
+      // "acusar" (clicáveis): status divergente, sem participação
       const acusar = [
         { k: "soDivergente", rot: "Status divergente", icone: "info", cor: "var(--critico)", conta: linhas.filter(divergente).length },
         { k: "semParticipacao", rot: "Sem participação", icone: "dinheiro", cor: "var(--serio)", conta: linhas.filter((p) => (p.participacao || 0) <= 0).length },
-        { k: "negadoSemMotivo", rot: "Negado sem motivo", icone: "atraso", cor: "var(--critico)", conta: linhas.filter(negadoSemMotivo).length },
         ...(cfg.chave === "consultores" ? [
           { k: "oficinaDivergente", rot: "Oficina divergente (SIGA × SGA)", icone: "info", cor: "var(--critico)", conta: linhas.filter(oficinaDivergente).length },
           { k: "semDataEntradaOficina", rot: "Sem data de entrada na oficina", icone: "atraso", cor: "var(--critico)", conta: linhas.filter(semDataEntradaOficina).length },
@@ -1234,10 +1234,9 @@
       b.addEventListener("click", () => { estado.soEtapa = !estado.soEtapa; atualizar(); });
       itens.push(b);
     }
-    // "acusar" (clicáveis): negado sem motivo, sem orçamentista (exceto Análise do Processo), sem analista
+    // "acusar" (clicáveis): sem orçamentista (exceto Análise do Processo), sem analista
     const sa = GS.semAcento;
     const acusar = [
-      { k: "negadoSemMotivo", rot: "Negado sem motivo", icone: "atraso", cor: "var(--critico)", conta: linhas.filter(negadoSemMotivo).length },
       { k: "semOrcamentista", rot: "Sem orçamentista", icone: "info", cor: "var(--aviso)", conta: linhas.filter((p) => norm(p.responsavel) === "" && !(sa(p.tarefa).includes("ANALISE") && sa(p.tarefa).includes("PROCESSO"))).length },
       { k: "semAnalista", rot: "Sem reg. analista", icone: "info", cor: "var(--serio)", conta: linhas.filter((p) => norm(p.reguladorAnalista) === "").length },
       { k: "semAutorizacao", rot: "Sem data de autorização", icone: "atraso", cor: "var(--critico)", conta: linhas.filter(semAutorizacaoRegulador).length },
