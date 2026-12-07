@@ -16,14 +16,15 @@ const tarefasAcompanhamentoReguladores = new Set(["LAUDO DO COMITE", "ANALISAR P
 const tarefaNormalizada = (p) => String(p.tarefa || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toUpperCase();
 
 const FONTE = { tipo: "sheets", rotulo: "Dados ao vivo (Sheets)", live: true };
-// Negado que só existe no SGA (encerrado no SIGA, sumiu de lá): aparece em TODOS os dashboards
-// de setor, puxado do SGA. Vidros segue fora de consultores (vidros não passa por consultores).
+// Negado que só existe no SGA (encerrado no SIGA, sumiu de lá): aparece em TODOS os dashboards de
+// setor, puxado do SGA — inclusive os negados de vidros em consultores (a pedido do usuário). O
+// restante de vidros (não-negado) continua fora de consultores (vidros não passa por consultores).
 const negadoSoSga = (p) => p._somenteSGA === true && p._negado === true;
 export const GRUPOS = {
   sinistro: () => true,
   analistas: (p) => p.setor === "ANALISTAS" || p.setor === "VIDROS" || !!p._analistasSGA,
   reguladores: (p) => p.setor === "REGULADORES" || p._vistoriaAnalistas === true || tarefasAcompanhamentoReguladores.has(tarefaNormalizada(p)) || negadoSoSga(p),
-  consultores: (p) => !p._duplicadoConsultores && p.evento !== "VIDROS" && (p.porTarefa === "CONSULTORES" || (!p.porTarefa && p.setor === "CONSULTORES") || negadoSoSga(p)),
+  consultores: (p) => !p._duplicadoConsultores && ((p.evento !== "VIDROS" && (p.porTarefa === "CONSULTORES" || (!p.porTarefa && p.setor === "CONSULTORES"))) || negadoSoSga(p)),
 };
 
 const TTL = 30_000;             // 30s de cache por instância quente

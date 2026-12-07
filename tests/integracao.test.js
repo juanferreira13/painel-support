@@ -212,13 +212,12 @@ test('negados do SGA entram por protocolo (associado+terceiro=1), sem duplicar, 
   const p2 = criados.find((p) => p.protocoloSga === 'P2');
   assert.equal(p2.setor, 'VIDROS');                // vidros -> setor VIDROS
   // negado = encerramento (some do SIGA, fica no SGA): aparece em TODOS os dashboards de setor,
-  // puxado do SGA. Exceção: vidros fica fora de consultores (vidros não passa por consultores).
+  // puxado do SGA — vidros negado incluído em consultores também (a pedido do usuário).
   for (const p of criados) {
     assert.equal(GRUPOS.analistas(p), true);
     assert.equal(GRUPOS.reguladores(p), true);
+    assert.equal(GRUPOS.consultores(p), true);
   }
-  assert.equal(GRUPOS.consultores(p1), true);      // colisão -> entra em consultores
-  assert.equal(GRUPOS.consultores(p2), false);     // vidros -> fica fora de consultores
 });
 
 test('cruzamento preserva tarefa, consultores e cadastro completo de oficinas', async () => {
