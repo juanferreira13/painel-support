@@ -280,7 +280,9 @@ export function incorporarStatusSga(processos, tabela) {
   // negativa de verdade fica no SGA (coluna SITUACAO EVENTO = NEGADO). Aqui conta por
   // protocolo (não por envolvido: associado + terceiro do mesmo evento = 1) e não duplica os
   // que já estão na base — esses são apenas marcados como negados. Os demais entram como item
-  // só-SGA, sem setor do SIGA, aparecendo no painel geral sem poluir os dashboards de setor.
+  // só-SGA (origem "Somente SGA"), com o setor atribuído pelo evento (vidros -> VIDROS; demais ->
+  // ANALISTAS): o negado é decidido na análise e "some" do SIGA ao ser encerrado, então o painel
+  // precisa mostrá-lo no dashboard do setor que o decidiu, puxando os dados do SGA.
   const porProtocoloSga = new Map();
   for (const p of processos) {
     const k = norm(p.protocoloSga);
@@ -308,11 +310,12 @@ export function incorporarStatusSga(processos, tabela) {
     }
     const terceiro = !!trim(g("NOME TERCEIRO"));
     const dataComunicado = paraIso(g("DATA COMUNICADO EVENTO"));
+    const eventoNeg = norm(g("MOTIVO EVENTO"));
     processos.push({
       ...mapProcessoSiga(() => ""),
-      setor: "SEM SETOR SIGA", protocoloSiga: "", protocoloSga: trim(g("PROTOCOLO")),
+      setor: eventoNeg === "VIDROS" ? "VIDROS" : "ANALISTAS", protocoloSiga: "", protocoloSga: trim(g("PROTOCOLO")),
       nome: trim(g("NOME ASSOCIADO")) || trim(g("NOME TERCEIRO")),
-      evento: norm(g("MOTIVO EVENTO")), statusSga: "NEGADO", statusSiga: "",
+      evento: eventoNeg, statusSga: "NEGADO", statusSiga: "",
       placaSiga: "", placaSga: trim(terceiro ? g("PLACA TERCEIRO") : g("PLACA")),
       analista: trim(g("ANALISTA RESPONSAVEL", "ANALISTA RESPONSÁVEL")),
       cidade: trim(g("ASSOCIADO CIDADE")), uf: norm(g("ASSOCIADO ESTADO")),
