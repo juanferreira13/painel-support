@@ -631,7 +631,7 @@
     const rotD = cfg.dataCampo ? (NOMES_DATA[cfg.dataCampo] || "") : "";
     campoData("dataDe", "De" + (rotD ? " (" + rotD + ")" : ""), estado.dataDe);
     campoData("dataAte", "Até", estado.dataAte);
-    const busca = el("input", { type: "search", placeholder: "protocolo, nome ou placa" });
+    const busca = el("input", { type: "search", placeholder: "protocolo, nome, terceiro ou placa" });
     busca.value = estado.busca || "";
     const labB = el("label", { class: "campo" }, "Buscar"); labB.append(busca); w.append(labB);
     selects.busca = busca;
@@ -743,7 +743,7 @@
       }
       if (estado.soAtrasados && !estaAtrasado(p, dados)) return false;
       if (termo) {
-        const alvo = GS.semAcento([p.protocoloSiga, p.protocoloSga, p.nome, p.placaSiga, (p.placaSiga || "").replace("-", "")].join(" "));
+        const alvo = GS.semAcento([p.protocoloSiga, p.protocoloSga, p.nome, p.nomeTerceiro, p.placaSiga, (p.placaSiga || "").replace("-", "")].join(" "));
         if (!alvo.includes(termo)) return false;
       }
       // Oficina (consultores): casa pelo nome fantasia resolvido (cadastro OFICINAS via CNPJ,

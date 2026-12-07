@@ -164,6 +164,7 @@ export function mapProcessoSiga(get) {
     protocoloSiga: trim(get("PROTOCOLO SIGA")) || trim(get("Número", "Numero")),
     protocoloSga: trim(get("PROTOCOLO SGA", "PROTOCOLO")),
     nome: trim(get("Nome")),
+    nomeTerceiro: trim(get("NOME TERCEIRO")),
     cobertura: trim(get("Cobertura")),
     evento: trim(get("Evento", "TIPO EVENTO")).toUpperCase(),
     marca: trim(get("MARCA VEICULO", "MARCA")).toUpperCase(),
@@ -481,7 +482,7 @@ export async function carregarTudo(cfg) {
     }
   }
   // Reúne dados de cada item SGA pela chave composta, sem misturar associado e terceiro.
-  const getSga = indexador(sga[0] || []), itensSga = new Map(), analisesSga = [];
+  const getSga = indexador(sga[0] || []), itensSga = new Map(), analisesSga = [], terceirosPorProtocolo = new Map();
   const colDataAnalise = (sga[0] || []).findIndex((v) => norm(v).replace(/[^A-Z0-9]/g, '') === 'DATADAANALISEDOREGULADOR');
   const colDataAutoriz = (sga[0] || []).findIndex((v) => norm(v).replace(/[^A-Z0-9]/g, '') === 'DATADAAUTORIZACAO');
   for (const linha of sga.slice(1)) {
@@ -491,8 +492,14 @@ export async function carregarTudo(cfg) {
     const pessoa = nomeValido(g('ID EXTERNO'));
     const data = colDataAnalise >= 0 ? paraIso(linha[colDataAnalise]) : '';
     if (k && pessoa && data) analisesSga.push({ protocolo: k, pessoa, data });
+    // nome do terceiro por protocolo (coluna NOME TERCEIRO do SGA) p/ busca e lista
+    const protTerc = norm(g('PROTOCOLO')), nomeTerc = trim(g('NOME TERCEIRO'));
+    if (protTerc && nomeTerc) { const s = terceirosPorProtocolo.get(protTerc) || new Set(); s.add(nomeTerc); terceirosPorProtocolo.set(protTerc, s); }
   }
   for (const p of processos) {
+    // nome do terceiro = terceiros do protocolo, tirando o próprio nome do processo (associado)
+    const terc = terceirosPorProtocolo.get(norm(p.protocoloSga));
+    if (terc) p.nomeTerceiro = [...terc].filter((t) => norm(t) !== norm(p.nome)).join(" / ");
     const itens = itensSga.get(chaveProcesso(p.protocoloSga, p.cobertura, p.nome)) || [];
     if (itens.length !== 1) continue;
     const g = (...n) => getSga(itens[0], ...n);
