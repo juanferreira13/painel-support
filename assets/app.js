@@ -605,7 +605,7 @@
         // já é filtrada pelos cartões (Atrasados/Em dia/Concluídos) no topo.
         campoMulti("fsga", "Status SGA", [["*", "Todos"], ...distintos("statusSga").map((s) => [s, s === "" ? "(não preenchido)" : s])], estado.fsga);
         campoMulti("evento", "Evento", [["", "Todos"], ...distintos("evento").filter(Boolean).map((s) => [s, s])], estado.evento);
-        campoMulti("cobertura", "Cobertura", [["", "Todas"], ...distintos("cobertura").filter(Boolean).map((s) => [s, s])], estado.cobertura);
+        campoMulti("cobertura", "Tipo de evento", [["", "Todas"], ...distintos("cobertura").filter(Boolean).map((s) => [s, s])], estado.cobertura);
         campoMulti("cidade", "Cidade", paresCidade(), estado.cidade);
         campoMulti("cooperativa", "Cooperativa", [["", "Todas"], ...distintos("cooperativa").filter(Boolean).map((s) => [s, s])], estado.cooperativa);
         if (cfg.chave !== "consultores") campoMulti("consultor", "Consultor comercial", [["", "Todos"], ...distintos("consultor").filter(Boolean).map((s) => [s, s])], estado.consultor);
@@ -908,7 +908,7 @@
         grade.append(cards.situacao.c, cards.pessoas.c);
       }
       cards.evento = cartao("cinco", "Por evento", "Tipo de evento do setor. Clique para filtrar.");
-      cards.cobertura = cartao("cinco", "Por cobertura", "Distribuição por cobertura. Clique para filtrar.");
+      cards.cobertura = cartao("cinco", "Por tipo de evento", "Associado, terceiro ou patrimonial. Clique para filtrar.");
       if (cfg.porTarefa) cards.tarefaG = cartao("cinco", "Por tarefa", "Processos em cada tarefa. Clique para filtrar.");
       else cards.cidade = cartao("cinco", "Por cidade", "Principais cidades dos processos. Clique para filtrar.");
       cards.matriz = cartao("sete", "Status no SIGA × status no SGA", "Cruzamento dos status. Em branco no SIGA indica ausência de status na fonte; clique numa célula para filtrar.");

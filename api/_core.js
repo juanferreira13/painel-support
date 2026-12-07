@@ -45,6 +45,9 @@ async function lerAba(token, sheetId, aba) {
 /* ----------------------------------------------------------- helpers de valor */
 const trim = (v) => (v == null ? "" : String(v).trim());
 const norm = (v) => trim(v).toUpperCase().replace(/\s+/g, " ");
+// Tipo de evento (associado/terceiro/patrimonial) em caixa única: SIGA grava "Associado",
+// o SGA grava "ASSOCIADO". Padroniza para Título para não duplicar categoria no painel.
+const tipoEvento = (v) => { const s = trim(v); return s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : ""; };
 export function vistoriaDosAnalistas(p) {
   const tarefa = norm(p.tarefa).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   return norm(p.setor) === 'ANALISTAS' && ['COMUNICAR AUTORIZACAO', 'ANALISAR NECESSIDADE DE CARRO RESERVA'].includes(tarefa);
@@ -165,7 +168,7 @@ export function mapProcessoSiga(get) {
     protocoloSga: trim(get("PROTOCOLO SGA", "PROTOCOLO")),
     nome: trim(get("Nome")),
     nomeTerceiro: trim(get("NOME TERCEIRO")),
-    cobertura: trim(get("Cobertura")),
+    cobertura: tipoEvento(get("Cobertura")),
     evento: trim(get("Evento", "TIPO EVENTO")).toUpperCase(),
     marca: trim(get("MARCA VEICULO", "MARCA")).toUpperCase(),
     modelo: trim(get("MODELO VEICULO", "MODELO")).toUpperCase(),
@@ -239,7 +242,7 @@ export function incorporarStatusSga(processos, tabela) {
     if (!STATUS_APENAS_SGA.has(statusSga)) continue;
     const protocoloSga = trim(g("PROTOCOLO"));
     const nome = trim(g("NOME TERCEIRO")) || trim(g("NOME ASSOCIADO"));
-    const cobertura = trim(g("TIPO EVENTO"));
+    const cobertura = tipoEvento(g("TIPO EVENTO"));
     const chave = chaveProcesso(protocoloSga, cobertura, nome);
     if (!chave) continue; // sem identificação suficiente não inventa vínculo
     const existentes = porChave.get(chave);
@@ -316,6 +319,7 @@ export function incorporarStatusSga(processos, tabela) {
       ...mapProcessoSiga(() => ""),
       setor: eventoNeg === "VIDROS" ? "VIDROS" : "ANALISTAS", protocoloSiga: "", protocoloSga: trim(g("PROTOCOLO")),
       nome: trim(g("NOME ASSOCIADO")) || trim(g("NOME TERCEIRO")),
+      cobertura: tipoEvento(g("TIPO EVENTO")),   // tipo de evento (associado/terceiro/patrimonial)
       evento: eventoNeg, statusSga: "NEGADO", statusSiga: "",
       placaSiga: "", placaSga: trim(terceiro ? g("PLACA TERCEIRO") : g("PLACA")),
       analista: trim(g("ANALISTA RESPONSAVEL", "ANALISTA RESPONSÁVEL")),
