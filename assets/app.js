@@ -128,6 +128,20 @@
   const semAutorizacaoRegulador = (p) => statusNorm(p.setor) === "REGULADORES" && !negadoEmAlgumSistema(p) && !(GS.semAcento(p.tarefa).includes("ANALISE") && GS.semAcento(p.tarefa).includes("PROCESSO")) && !dataValida(p.dataAutorizado);
   const oficinaNormalizada = (v) => GS.semAcento(v).replace(/[^A-Z0-9]/g, "");
   const oficinaDivergente = (p) => oficinaNormalizada(p.oficina) !== oficinaNormalizada(p.oficinaSga) && (!!oficinaNormalizada(p.oficina) || !!oficinaNormalizada(p.oficinaSga));
+  // Nome fantasia da oficina de um processo: prioriza o cadastro (aba OFICINAS) casando por CNPJ
+  // -> nome curto e padronizado; sem cadastro, cai p/ a oficina SGA e depois a SIGA (que às vezes
+  // vem como razão social longa/truncada). Mapa CNPJ->fantasia cacheado pela fonte (listas.oficinas).
+  const docDigitos = (v) => String(v == null ? "" : v).replace(/\D/g, "");
+  let _fantasiaMapa = null, _fantasiaFonte = null;
+  function fantasiaOficina(p) {
+    const ofis = (GS.DB && GS.DB.listas && GS.DB.listas.oficinas) || [];
+    if (_fantasiaFonte !== ofis) {
+      _fantasiaMapa = new Map();
+      for (const o of ofis) { const k = docDigitos(o.cnpj); if (k && !_fantasiaMapa.has(k)) _fantasiaMapa.set(k, o.fantasia || o.nome || ""); }
+      _fantasiaFonte = ofis;
+    }
+    return _fantasiaMapa.get(docDigitos(p.cnpj)) || p.oficinaSga || p.oficina || "";
+  }
   function etapasDatasConsultor(p) {
     const tarefa = GS.semAcento(p.tarefa);
     return {
@@ -614,10 +628,7 @@
     // SGA (p.oficinaSga); casar em qualquer um dos lados (ver aplicarFiltros) mostra todos os
     // processos vinculados à oficina, mesmo os divergentes (vinculados só em um dos sistemas).
     if (cfg.chave === "consultores") {
-      const oficinas = [...new Set(dados.processos
-        .flatMap((p) => [p.oficina, p.oficinaSga])
-        .map((o) => (o == null ? "" : String(o)))
-        .filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+      const oficinas = [...new Set(dados.processos.map(fantasiaOficina).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
       if (oficinas.length) campoMulti("oficina", "Oficina", [["", "Todas"], ...oficinas.map((o) => [o, o])], estado.oficina);
     }
     const limpar = el("button", { class: "botao claro", type: "button" }, "Limpar filtros");
@@ -723,9 +734,10 @@
         const alvo = GS.semAcento([p.protocoloSiga, p.protocoloSga, p.nome, p.placaSiga, (p.placaSiga || "").replace("-", "")].join(" "));
         if (!alvo.includes(termo)) return false;
       }
-      // Oficina (consultores): casa no lado SIGA (p.oficina) OU no SGA (p.oficinaSga), então o
-      // processo aparece mesmo quando a oficina está vinculada só em um dos sistemas (divergente).
-      if (temFil(estado.oficina) && !casa(estado.oficina, p.oficina || "") && !casa(estado.oficina, p.oficinaSga || "")) return false;
+      // Oficina (consultores): casa pelo nome fantasia resolvido (cadastro OFICINAS via CNPJ,
+      // senão oficina SGA/SIGA). O CNPJ unifica os lados, então pega o processo mesmo quando o
+      // nome da oficina diverge entre SIGA e SGA.
+      if (temFil(estado.oficina) && !casa(estado.oficina, fantasiaOficina(p))) return false;
       return true;
     });
   }
