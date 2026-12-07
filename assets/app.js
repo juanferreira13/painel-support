@@ -41,7 +41,9 @@
       .multi-opc input { width: 15px; height: 15px; min-width: 15px; accent-color: var(--verde-600); margin: 0; }
       .multi-limpar { display: block; width: 100%; margin-top: 4px; padding: 6px 8px; border: 0; border-top: 1px solid var(--linha);
         background: none; color: var(--verde-700); font: 600 12px var(--fonte); cursor: pointer; text-align: left; }
-      .multi-limpar:hover { color: var(--verde-900); }`;
+      .multi-limpar:hover { color: var(--verde-900); }
+      .multi-acoes { display: flex; gap: 4px; margin-top: 4px; border-top: 1px solid var(--linha); }
+      .multi-acoes .multi-limpar { margin-top: 0; border-top: 0; flex: 1; text-align: center; }`;
     document.head.appendChild(st);
   }
 
@@ -127,7 +129,10 @@
   const semAutorizacaoVidros = (p) => vidro(p) && !statusIsDocPendente(p.statusSiga) && !statusIsDocPendente(p.statusSga) && !negadoEmAlgumSistema(p) && !dataValida(p.dataAutorizado);
   const semAutorizacaoRegulador = (p) => statusNorm(p.setor) === "REGULADORES" && !negadoEmAlgumSistema(p) && !(GS.semAcento(p.tarefa).includes("ANALISE") && GS.semAcento(p.tarefa).includes("PROCESSO")) && !dataValida(p.dataAutorizado);
   const oficinaNormalizada = (v) => GS.semAcento(v).replace(/[^A-Z0-9]/g, "");
-  const oficinaDivergente = (p) => oficinaNormalizada(p.oficina) !== oficinaNormalizada(p.oficinaSga) && (!!oficinaNormalizada(p.oficina) || !!oficinaNormalizada(p.oficinaSga));
+  // Divergência REAL de oficina: nome (fantasia) preenchido nos DOIS lados e diferente.
+  // Oficina em branco num dos lados (o SGA não traz oficina p/ consultores/analistas) é
+  // ausência, NÃO divergência — não marca processo autorizado/consistente como divergente.
+  const oficinaDivergente = (p) => { const a = oficinaNormalizada(p.oficina), b = oficinaNormalizada(p.oficinaSga); return !!a && !!b && a !== b; };
   // Nome fantasia da oficina de um processo: prioriza o cadastro (aba OFICINAS) casando por CNPJ
   // -> nome curto e padronizado; sem cadastro, cai p/ a oficina SGA e depois a SIGA (que às vezes
   // vem como razão social longa/truncada). Mapa CNPJ->fantasia cacheado pela fonte (listas.oficinas).
@@ -505,15 +510,20 @@
       const pop = el("div", { class: "multi-pop", role: "group", "aria-label": rotulo });
       pop.hidden = true;
       const listaOpc = el("div", { class: "multi-lista" });
+      let opcoesAtuais = [];
+      const todosOpc = el("button", { type: "button", class: "multi-limpar" }, "Selecionar todos");
+      todosOpc.addEventListener("click", () => { arr.length = 0; for (const [v] of opcoesAtuais) arr.push(v); sincroniza(); if (aoAlterar) aoAlterar(); aoMudar(); });
       const limparOpc = el("button", { type: "button", class: "multi-limpar" }, "Limpar");
       limparOpc.addEventListener("click", () => { arr.length = 0; sincroniza(); if (aoAlterar) aoAlterar(); aoMudar(); });
-      pop.append(listaOpc, limparOpc);
+      const acoesOpc = el("div", { class: "multi-acoes" }); acoesOpc.append(todosOpc, limparOpc);
+      pop.append(listaOpc, acoesOpc);
       let caixas = [];
       // Monta as caixas a partir dos pares. O 1º par é o rótulo "Todos/Todas" (sentinela "" ou "*");
       // Status SGA tem "" como valor legítimo ("(não preenchido)") — por isso só descartamos o 1º.
       function montar(novosPares) {
         const opcoes = novosPares.slice(1);
         for (const k of arr) if (!opcoes.some(([v]) => v === k)) opcoes.push([k, k === "" ? "(não preenchido)" : k]);
+        opcoesAtuais = opcoes;
         caixas = [];
         const linhas = opcoes.map(([v, t]) => {
           const cb = el("input", { type: "checkbox" }); cb.value = v; cb.checked = arr.includes(v); cb._rot = t;
@@ -1172,7 +1182,7 @@
         { k: "semParticipacao", rot: "Sem participação", icone: "dinheiro", cor: "var(--serio)", conta: linhas.filter((p) => (p.participacao || 0) <= 0).length },
         { k: "negadoSemMotivo", rot: "Negado sem motivo", icone: "atraso", cor: "var(--critico)", conta: linhas.filter(negadoSemMotivo).length },
         ...(cfg.chave === "consultores" ? [
-          { k: "oficinaDivergente", rot: "Oficina divergente/ausente (SIGA × SGA)", icone: "info", cor: "var(--critico)", conta: linhas.filter(oficinaDivergente).length },
+          { k: "oficinaDivergente", rot: "Oficina divergente (SIGA × SGA)", icone: "info", cor: "var(--critico)", conta: linhas.filter(oficinaDivergente).length },
           { k: "semDataEntradaOficina", rot: "Sem data de entrada na oficina", icone: "atraso", cor: "var(--critico)", conta: linhas.filter(semDataEntradaOficina).length },
           { k: "semDataInicioReparo", rot: "Sem início dos reparos", icone: "atraso", cor: "var(--critico)", conta: linhas.filter(semDataInicioReparo).length },
           { k: "semDataEntregaVeiculo", rot: "Sem liberação/entrega do veículo", icone: "atraso", cor: "var(--critico)", conta: linhas.filter(semDataEntregaVeiculo).length },
