@@ -356,7 +356,7 @@ export async function carregarTudo(cfg) {
     lerAba(token, sheetSinistro, "SGA!A:AF"),
     lerAba(token, sheetSinistro, "_ATUALIZACAO_INTEGRADOR!A1:B2").catch(() => []),
     sheetConsultores ? lerAba(token, sheetConsultores, "CONSULTORES TEC.") : Promise.resolve([]),
-    lerAba(token, sheetSinistro, "INTEGRAÇÃO!A:F").catch(() => []),
+    lerAba(token, sheetSinistro, "INTEGRAÇÃO!A:Z").catch(() => []),
   ]);
 
   // Gerencial / analistas / consultores: aba SIGA (todos os sinistros)
@@ -518,23 +518,30 @@ export async function carregarTudo(cfg) {
   // vazia na INTEGRAÇÃO) e "Dias em atraso" (usa "-" como sentinela) continuam vindo do SIGA.
   {
     const getInt = indexador(integracao[0] || []);
-    const rowInteg = new Map();
+    const rowInteg = new Map();        // protocolo SIGA (col A "Numero") -> linha  (processos ativos)
+    const rowIntegTCob = new Map();    // protocolo SGA (col T "PROTOCOLO") + cobertura -> linha  (p/ os só-SGA)
     for (const linha of integracao.slice(1)) {
       const prot = norm(getInt(linha, "Numero", "PROTOCOLO SIGA"));
       if (prot && !rowInteg.has(prot)) rowInteg.set(prot, linha);
+      // A INTEGRAÇÃO tem 1 linha por envolvido; a col T "PROTOCOLO" traz o protocolo no formato SGA
+      // e a Cobertura separa associado/terceiro — é como achamos o dado de um processo só-SGA.
+      const protSga = norm(getInt(linha, "PROTOCOLO"));
+      if (protSga) { const k = protSga + "|" + norm(tipoEvento(getInt(linha, "Cobertura"))); if (!rowIntegTCob.has(k)) rowIntegTCob.set(k, linha); }
     }
-    for (const p of processos) {
-      if (!p.protocoloSiga) continue;                       // só-SGA não tem protocolo SIGA
-      const linha = rowInteg.get(norm(p.protocoloSiga));
-      if (!linha) continue;                                 // sem a INTEGRAÇÃO, mantém o que veio da aba SIGA
+    // Preenche os campos que a INTEGRAÇÃO carrega. recomputaSinais só nos ATIVOS (lado SIGA):
+    // nos só-SGA é só exibição — não recalcula negado/concluído (senão um exclusivo com STATUS
+    // SIGA = NEGADO na INTEGRAÇÃO viraria negado, e a classificação só-SGA mudaria).
+    const aplicarInteg = (p, linha, recomputaSinais) => {
       const pega = (...nomes) => trim(getInt(linha, ...nomes));
       const status = pega("STATUS SIGA", "Situação Evento", "SITUACAO EVENTO");
       if (status) {
         p.statusSiga = status;
-        const s = sinais(p.statusSiga, p.statusSga);
-        p._negado = s.negado;
-        p._concluido = s.concluido;
-        if (p.setor === "REGULADORES") p.statusRegulacao = s.statusRegulacao;
+        if (recomputaSinais) {
+          const s = sinais(p.statusSiga, p.statusSga);
+          p._negado = s.negado;
+          p._concluido = s.concluido;
+          if (p.setor === "REGULADORES") p.statusRegulacao = s.statusRegulacao;
+        }
       }
       const cobertura = pega("Cobertura"); if (cobertura) p.cobertura = tipoEvento(cobertura);
       const placa = pega("Placa"); if (placa) p.placaSiga = placa;
@@ -542,6 +549,15 @@ export async function carregarTudo(cfg) {
       const abertura = paraIso(pega("Abertura")); if (abertura) { p.abertura = abertura; p.competencia = abertura.slice(0, 7); }
       const entradaOfi = paraIso(pega("Entrada Oficina")); if (entradaOfi) p.dataEntradaOficina = entradaOfi;
       const inicioReparo = paraIso(pega("Data início reparo", "Data inicio reparo")); if (inicioReparo) p.dataInicioReparo = inicioReparo;
+    };
+    for (const p of processos) {
+      if (p.protocoloSiga) {                                 // ativo: casa pelo protocolo SIGA (col A)
+        const linha = rowInteg.get(norm(p.protocoloSiga));
+        if (linha) aplicarInteg(p, linha, true);
+      } else if (p.protocoloSga) {                           // só-SGA (negado/exclusivo): casa por col T + cobertura
+        const linha = rowIntegTCob.get(norm(p.protocoloSga) + "|" + norm(p.cobertura));
+        if (linha) aplicarInteg(p, linha, false);            // só exibição: não mexe nas flags
+      }
     }
   }
 
