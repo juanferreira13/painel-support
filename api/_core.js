@@ -238,7 +238,7 @@ export function incorporarStatusSga(processos, tabela) {
   }
   for (const linha of tabela.slice(1)) {
     const g = (...nomes) => get(linha, ...nomes);
-    const statusSga = norm(g("SITUACAO EVENTO", "SITUAÇÃO EVENTO"));
+    const statusSga = norm(g("STATUS SGA", "SITUACAO EVENTO", "SITUAÇÃO EVENTO"));
     if (!STATUS_APENAS_SGA.has(statusSga)) continue;
     const protocoloSga = trim(g("PROTOCOLO"));
     const nome = trim(g("NOME TERCEIRO")) || trim(g("NOME ASSOCIADO"));
@@ -281,7 +281,7 @@ export function incorporarStatusSga(processos, tabela) {
 
   // --- Negados do SGA: traz cada EVENTO negado (por protocolo), vindo da base do SGA. ---
   // A aba SIGA (base do painel) só tem os eventos recentes do SIGA, onde negado é raro; a
-  // negativa de verdade fica no SGA (coluna SITUACAO EVENTO = NEGADO). Aqui conta por
+  // negativa de verdade fica no SGA (coluna STATUS SGA = NEGADO). Aqui conta por
   // protocolo (não por envolvido: associado + terceiro do mesmo evento = 1) e não duplica os
   // que já estão na base — esses são apenas marcados como negados. Os demais entram como item
   // só-SGA (origem "Somente SGA"), com o setor atribuído pelo evento (vidros -> VIDROS; demais ->
@@ -294,7 +294,7 @@ export function incorporarStatusSga(processos, tabela) {
   }
   const repNegado = new Map();   // protocolo -> { linha, associado } (prefere a linha do associado)
   for (const linha of tabela.slice(1)) {
-    if (norm(get(linha, "SITUACAO EVENTO", "SITUAÇÃO EVENTO")) !== "NEGADO") continue;
+    if (norm(get(linha, "STATUS SGA", "SITUACAO EVENTO", "SITUAÇÃO EVENTO")) !== "NEGADO") continue;
     const prot = norm(get(linha, "PROTOCOLO"));
     if (!prot) continue;
     const associado = !trim(get(linha, "NOME TERCEIRO"));
@@ -515,27 +515,39 @@ export async function carregarTudo(cfg) {
   }
   incorporarStatusSga(processos, sga);
 
-  // INTEGRAÇÃO ("SIGA + mais um pouco"): a coluna F "Situação Evento" é o status oficial
-  // do evento e passa a ditar o statusSiga. Casa com o processo pelo protocolo SIGA
-  // (col A "Numero"). O statusSga e a divergência SIGA×SGA seguem iguais; só recomputa os
-  // sinais derivados (negado/concluído/regulação) com o statusSiga já vindo da INTEGRAÇÃO.
+  // INTEGRAÇÃO ("SIGA + mais um pouco") é a fonte OFICIAL das colunas que ela carrega.
+  // Casa com o processo pelo protocolo SIGA (col A "Numero"). O recorte de QUAIS processos
+  // são ativos continua vindo da aba SIGA — a INTEGRAÇÃO não define isso, porque o status
+  // "aberto" dela inclui muito histórico antigo nunca encerrado. Para cada processo ativo,
+  // os campos abaixo passam a vir da INTEGRAÇÃO quando ela tem valor (se divergir do SIGA, a
+  // INTEGRAÇÃO ganha); o statusSga e a divergência SIGA×SGA seguem iguais. Regulador (coluna
+  // vazia na INTEGRAÇÃO) e "Dias em atraso" (usa "-" como sentinela) continuam vindo do SIGA.
   {
     const getInt = indexador(integracao[0] || []);
-    const situacaoEvento = new Map();
+    const rowInteg = new Map();
     for (const linha of integracao.slice(1)) {
       const prot = norm(getInt(linha, "Numero", "PROTOCOLO SIGA"));
-      const sit = trim(getInt(linha, "Situação Evento", "SITUACAO EVENTO"));
-      if (prot && sit && !situacaoEvento.has(prot)) situacaoEvento.set(prot, sit);
+      if (prot && !rowInteg.has(prot)) rowInteg.set(prot, linha);
     }
     for (const p of processos) {
-      if (!p.protocoloSiga) continue;                      // só-SGA não tem protocolo SIGA
-      const sit = situacaoEvento.get(norm(p.protocoloSiga));
-      if (!sit) continue;                                  // sem a INTEGRAÇÃO, mantém o status da aba SIGA
-      p.statusSiga = sit;
-      const s = sinais(p.statusSiga, p.statusSga);
-      p._negado = s.negado;
-      p._concluido = s.concluido;
-      if (p.setor === "REGULADORES") p.statusRegulacao = s.statusRegulacao;
+      if (!p.protocoloSiga) continue;                       // só-SGA não tem protocolo SIGA
+      const linha = rowInteg.get(norm(p.protocoloSiga));
+      if (!linha) continue;                                 // sem a INTEGRAÇÃO, mantém o que veio da aba SIGA
+      const pega = (...nomes) => trim(getInt(linha, ...nomes));
+      const status = pega("STATUS SIGA", "Situação Evento", "SITUACAO EVENTO");
+      if (status) {
+        p.statusSiga = status;
+        const s = sinais(p.statusSiga, p.statusSga);
+        p._negado = s.negado;
+        p._concluido = s.concluido;
+        if (p.setor === "REGULADORES") p.statusRegulacao = s.statusRegulacao;
+      }
+      const cobertura = pega("Cobertura"); if (cobertura) p.cobertura = tipoEvento(cobertura);
+      const placa = pega("Placa"); if (placa) p.placaSiga = placa;
+      const oficina = pega("Oficina"); if (oficina) p.oficina = oficina;
+      const abertura = paraIso(pega("Abertura")); if (abertura) { p.abertura = abertura; p.competencia = abertura.slice(0, 7); }
+      const entradaOfi = paraIso(pega("Entrada Oficina")); if (entradaOfi) p.dataEntradaOficina = entradaOfi;
+      const inicioReparo = paraIso(pega("Data início reparo", "Data inicio reparo")); if (inicioReparo) p.dataInicioReparo = inicioReparo;
     }
   }
 
