@@ -551,6 +551,30 @@ export async function carregarTudo(cfg) {
     }
   }
 
+  // Terceiro negado dita o evento: se o TERCEIRO consta NEGADO no SGA, o status do evento
+  // (statusSiga) também vira NEGADO, mesmo quando a col F (associado) diz outra coisa
+  // (ex.: associado AUTORIZADO + terceiro NEGADO). Roda DEPOIS da INTEGRAÇÃO para ganhar da
+  // col F. Casa pelo protocolo do SGA; só mexe em processo com lado SIGA (deixa só-SGA como está).
+  {
+    const getSgaT = indexador(sga[0] || []);
+    const terceiroNegado = new Set();
+    for (const linha of sga.slice(1)) {
+      if (norm(getSgaT(linha, "STATUS SGA", "SITUACAO EVENTO", "SITUAÇÃO EVENTO")) !== "NEGADO") continue;
+      if (!trim(getSgaT(linha, "NOME TERCEIRO"))) continue;   // só linhas de terceiro
+      const prot = norm(getSgaT(linha, "PROTOCOLO"));
+      if (prot) terceiroNegado.add(prot);
+    }
+    for (const p of processos) {
+      if (!p.protocoloSiga || norm(p.statusSiga) === "NEGADO") continue;   // só-SGA fica em branco; já negado não mexe
+      if (!p.protocoloSga || !terceiroNegado.has(norm(p.protocoloSga))) continue;
+      p.statusSiga = "NEGADO";
+      const s = sinais(p.statusSiga, p.statusSga);
+      p._negado = s.negado;
+      p._concluido = s.concluido;
+      if (p.setor === "REGULADORES") p.statusRegulacao = s.statusRegulacao;
+    }
+  }
+
   // Complementa oficina SIGA e marcos do reparo com a fonte mantida pelos consultores.
   // A chave usa protocolo + tarefa; placa desempata quando há mais de uma linha para a mesma tarefa.
   if (consultores.length > 1) {
