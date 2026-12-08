@@ -178,7 +178,7 @@ test('inclui somente os três status do SGA, sem duplicar ou inventar informaç�
   assert.equal(processos.find((p) => p.nome === 'Carla').statusSga, 'ONLINE');
 });
 
-test('negados do SGA entram por protocolo (associado+terceiro=1), sem duplicar, em todos os setores', () => {
+test('negados do SGA entram por envolvido (associado e terceiro = 2 processos), sem duplicar, em todos os setores', () => {
   const processos = [{ protocoloSga: 'P3', protocoloSiga: '2026-003', cobertura: 'ASSOCIADO', nome: 'Dan',
     statusSga: 'EM ANDAMENTO', statusSiga: 'EM ANDAMENTO', setor: 'ANALISTAS', _negado: false }];
   const cab = ['PROTOCOLO', 'TIPO EVENTO', 'MOTIVO EVENTO', 'NOME ASSOCIADO', 'NOME TERCEIRO', 'PLACA', 'PLACA TERCEIRO',
@@ -191,16 +191,16 @@ test('negados do SGA entram por protocolo (associado+terceiro=1), sem duplicar, 
     ['P3', 'ASSOCIADO', 'FURTO', 'Dan', '', 'JKL1234', '', 'SÃO PAULO', 'SP', 'NEGADO', '', '01/01/2026'],
     ['P4', 'ASSOCIADO', 'COLISÃO', 'Eva', '', 'MNO1234', '', 'BELÉM', 'PA', 'FINALIZADO', '', '09/01/2026']];
   incorporarStatusSga(processos, linhas);
-  // P1 (associado+terceiro = 1 evento) + P2 + P3 (já na base, marcado) = 3 negados; P4 (finalizado) fica fora.
-  assert.equal(processos.filter((p) => p._negado).length, 3);
+  // P1 associado (Alice) + P1 terceiro (Bruno) = 2 processos SEPARADOS + P2 + P3 (já na base, marcado) = 4 negados; P4 (finalizado) fica fora.
+  assert.equal(processos.filter((p) => p._negado).length, 4);
   const criados = processos.filter((p) => p._negadoSga);
-  assert.deepEqual(criados.map((p) => p.protocoloSga).sort(), ['P1', 'P2']);   // P3 só marcado
+  assert.deepEqual(criados.map((p) => p.protocoloSga).sort(), ['P1', 'P1', 'P2']);   // associado e terceiro do P1 separados; P3 só marcado
   assert.equal(processos.filter((p) => p.protocoloSga === 'P3').length, 1);     // não duplicou o que já existia
   const p3 = processos.find((p) => p.protocoloSga === 'P3');
   assert.equal(p3.statusSga, 'NEGADO');
   assert.equal(p3._negado, true);
-  const p1 = criados.find((p) => p.protocoloSga === 'P1');
-  assert.equal(p1.nome, 'Alice');            // prefere a linha do associado
+  const p1 = criados.find((p) => p.protocoloSga === 'P1' && p.cobertura === 'Associado');
+  assert.equal(p1.nome, 'Alice');            // processo do associado, com o nome do associado
   assert.equal(p1.evento, 'COLISÃO');
   assert.equal(p1.uf, 'DF');
   assert.equal(p1.classif, 'CULPA EXCLUSIVA');
@@ -209,6 +209,10 @@ test('negados do SGA entram por protocolo (associado+terceiro=1), sem duplicar, 
   assert.equal(p1.setor, 'ANALISTAS');             // colisão -> setor ANALISTAS
   assert.equal(p1.competencia, '2026-03');
   assert.equal(p1.dataAutorizado, '2026-03-12');   // casa o cabeçalho "espaçado" DATA DA AUTORIZACAO
+  const p1t = criados.find((p) => p.protocoloSga === 'P1' && p.cobertura === 'Terceiro');
+  assert.equal(p1t.nome, 'Bruno');           // terceiro vira processo próprio, com o nome do terceiro
+  assert.equal(p1t.placaSga, 'DEF1234');     // placa do terceiro
+  assert.equal(p1t.statusSga, 'NEGADO');
   const p2 = criados.find((p) => p.protocoloSga === 'P2');
   assert.equal(p2.setor, 'VIDROS');                // vidros -> setor VIDROS
   // negado = encerramento (some do SIGA, fica no SGA): aparece em TODOS os dashboards de setor,

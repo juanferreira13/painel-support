@@ -279,47 +279,39 @@ export function incorporarStatusSga(processos, tabela) {
     porChave.set(chave, [p]);
   }
 
-  // --- Negados do SGA: traz cada EVENTO negado (por protocolo), vindo da base do SGA. ---
+  // --- Negados do SGA: traz cada ENVOLVIDO negado, vindo da base do SGA. ---
   // A aba SIGA (base do painel) só tem os eventos recentes do SIGA, onde negado é raro; a
-  // negativa de verdade fica no SGA (coluna STATUS SGA = NEGADO). Aqui conta por
-  // protocolo (não por envolvido: associado + terceiro do mesmo evento = 1) e não duplica os
-  // que já estão na base — esses são apenas marcados como negados. Os demais entram como item
-  // só-SGA (origem "Somente SGA"), com o setor atribuído pelo evento (vidros -> VIDROS; demais ->
-  // ANALISTAS): o negado é decidido na análise e "some" do SIGA ao ser encerrado, então o painel
-  // precisa mostrá-lo no dashboard do setor que o decidiu, puxando os dados do SGA.
-  const porProtocoloSga = new Map();
-  for (const p of processos) {
-    const k = norm(p.protocoloSga);
-    if (k) (porProtocoloSga.get(k) || porProtocoloSga.set(k, []).get(k)).push(p);
-  }
-  const repNegado = new Map();   // protocolo -> { linha, associado } (prefere a linha do associado)
+  // negativa de verdade fica no SGA (coluna STATUS SGA = NEGADO). Conta POR ENVOLVIDO (igual aos
+  // exclusivos): associado e terceiro do mesmo protocolo são processos SEPARADOS, cada um com o
+  // seu próprio status — ex.: associado AUTORIZADO + terceiro NEGADO viram 2 processos, e o
+  // negado do terceiro NÃO contamina o associado. O envolvido que já está na base é só marcado
+  // como negado (não duplica); os demais entram como item só-SGA (origem "Somente SGA"), com o
+  // setor atribuído pelo evento (vidros -> VIDROS; demais -> ANALISTAS): o negado é decidido na
+  // análise e "some" do SIGA ao ser encerrado, então o painel precisa mostrá-lo no dashboard do
+  // setor que o decidiu, puxando os dados do SGA.
   for (const linha of tabela.slice(1)) {
-    if (norm(get(linha, "STATUS SGA", "SITUACAO EVENTO", "SITUAÇÃO EVENTO")) !== "NEGADO") continue;
-    const prot = norm(get(linha, "PROTOCOLO"));
-    if (!prot) continue;
-    const associado = !trim(get(linha, "NOME TERCEIRO"));
-    const atual = repNegado.get(prot);
-    if (!atual || (associado && !atual.associado)) repNegado.set(prot, { linha, associado });
-  }
-  for (const { linha } of repNegado.values()) {
     const g = (...nomes) => get(linha, ...nomes);
-    const prot = norm(g("PROTOCOLO"));
-    const existentes = porProtocoloSga.get(prot);
-    if (existentes) {   // já está na base: só marca como negado, não duplica
+    if (norm(g("STATUS SGA", "SITUACAO EVENTO", "SITUAÇÃO EVENTO")) !== "NEGADO") continue;
+    const protocoloSga = trim(g("PROTOCOLO"));
+    const terceiro = !!trim(g("NOME TERCEIRO"));
+    const nome = terceiro ? trim(g("NOME TERCEIRO")) : trim(g("NOME ASSOCIADO"));
+    const cobertura = tipoEvento(g("TIPO EVENTO"));   // tipo de evento (associado/terceiro/patrimonial)
+    const chave = chaveProcesso(protocoloSga, cobertura, nome);
+    if (!chave) continue;   // sem identificação suficiente não inventa vínculo
+    const existentes = porChave.get(chave);
+    if (existentes) {   // já está na base: só marca esse envolvido como negado, não duplica
       for (const p of existentes) {
         p.statusSga = "NEGADO"; p._negado = true; p._concluido = false;
         if (p.setor === "REGULADORES") p.statusRegulacao = "Negado";
       }
       continue;
     }
-    const terceiro = !!trim(g("NOME TERCEIRO"));
     const dataComunicado = paraIso(g("DATA COMUNICADO EVENTO"));
     const eventoNeg = norm(g("MOTIVO EVENTO"));
-    processos.push({
+    const p = {
       ...mapProcessoSiga(() => ""),
-      setor: eventoNeg === "VIDROS" ? "VIDROS" : "ANALISTAS", protocoloSiga: "", protocoloSga: trim(g("PROTOCOLO")),
-      nome: trim(g("NOME ASSOCIADO")) || trim(g("NOME TERCEIRO")),
-      cobertura: tipoEvento(g("TIPO EVENTO")),   // tipo de evento (associado/terceiro/patrimonial)
+      setor: eventoNeg === "VIDROS" ? "VIDROS" : "ANALISTAS", protocoloSiga: "", protocoloSga,
+      nome, cobertura,
       evento: eventoNeg, statusSga: "NEGADO", statusSiga: "",
       placaSiga: "", placaSga: trim(terceiro ? g("PLACA TERCEIRO") : g("PLACA")),
       analista: trim(g("ANALISTA RESPONSAVEL", "ANALISTA RESPONSÁVEL")),
@@ -333,7 +325,9 @@ export function incorporarStatusSga(processos, tabela) {
       classif: trim(g("MOTIVO NEGADO", "CLASSIFICACAO")),
       cnpj: trim(g("CNPJ", "CPF/CNPJ")), consultor: trim(g("VOLUNTARIO", "VOLUNTÁRIO")),
       diasAberto: null, _somenteSGA: true, _negadoSga: true, _negado: true, _concluido: false,
-    });
+    };
+    processos.push(p);
+    porChave.set(chave, [p]);
   }
   return processos;
 }
@@ -548,30 +542,6 @@ export async function carregarTudo(cfg) {
       const abertura = paraIso(pega("Abertura")); if (abertura) { p.abertura = abertura; p.competencia = abertura.slice(0, 7); }
       const entradaOfi = paraIso(pega("Entrada Oficina")); if (entradaOfi) p.dataEntradaOficina = entradaOfi;
       const inicioReparo = paraIso(pega("Data início reparo", "Data inicio reparo")); if (inicioReparo) p.dataInicioReparo = inicioReparo;
-    }
-  }
-
-  // Terceiro negado dita o evento: se o TERCEIRO consta NEGADO no SGA, o status do evento
-  // (statusSiga) também vira NEGADO, mesmo quando a col F (associado) diz outra coisa
-  // (ex.: associado AUTORIZADO + terceiro NEGADO). Roda DEPOIS da INTEGRAÇÃO para ganhar da
-  // col F. Casa pelo protocolo do SGA; só mexe em processo com lado SIGA (deixa só-SGA como está).
-  {
-    const getSgaT = indexador(sga[0] || []);
-    const terceiroNegado = new Set();
-    for (const linha of sga.slice(1)) {
-      if (norm(getSgaT(linha, "STATUS SGA", "SITUACAO EVENTO", "SITUAÇÃO EVENTO")) !== "NEGADO") continue;
-      if (!trim(getSgaT(linha, "NOME TERCEIRO"))) continue;   // só linhas de terceiro
-      const prot = norm(getSgaT(linha, "PROTOCOLO"));
-      if (prot) terceiroNegado.add(prot);
-    }
-    for (const p of processos) {
-      if (!p.protocoloSiga || norm(p.statusSiga) === "NEGADO") continue;   // só-SGA fica em branco; já negado não mexe
-      if (!p.protocoloSga || !terceiroNegado.has(norm(p.protocoloSga))) continue;
-      p.statusSiga = "NEGADO";
-      const s = sinais(p.statusSiga, p.statusSga);
-      p._negado = s.negado;
-      p._concluido = s.concluido;
-      if (p.setor === "REGULADORES") p.statusRegulacao = s.statusRegulacao;
     }
   }
 
