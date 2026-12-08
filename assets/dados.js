@@ -206,7 +206,7 @@
   // restante de vidros (não-negado) continua fora de consultores (vidros não passa por consultores).
   const negadoSoSga = (p) => p._somenteSGA === true && p._negado === true;
   const GRUPOS = {
-    sinistro: () => true,   // visão geral: todos os processos
+    sinistro: (p) => !p._duplicadoConsultores,   // visão geral: 1 linha por evento (esconde o registro de REGULADORES que já migrou p/ consultores)
     analistas: (p) => p.setor === "ANALISTAS" || p.setor === "VIDROS" || !!p._analistasSGA,
     reguladores: (p) => p.setor === "REGULADORES" || p._vistoriaAnalistas === true || negadoSoSga(p),
     consultores: (p) => !p._duplicadoConsultores && ((p.evento !== "VIDROS" && (p.porTarefa === "CONSULTORES" || (!p.porTarefa && p.setor === "CONSULTORES"))) || negadoSoSga(p)),
