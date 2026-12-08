@@ -353,7 +353,7 @@ export async function carregarTudo(cfg) {
   const token = await obterToken(saJson);
 
   // Lê as abas necessárias EM PARALELO (corta a latência e evita timeout da função na Vercel).
-  const [siga, baseAna, baseVis, reg, ofiAba, sga, atualizacao, consultores] = await Promise.all([
+  const [siga, baseAna, baseVis, reg, ofiAba, sga, atualizacao, consultores, integracao] = await Promise.all([
     lerAba(token, sheetSinistro, "SIGA"),
     lerAba(token, sheetSinistro, "BASE REGULADOR ANALISTA").catch(() => []),
     lerAba(token, sheetSinistro, "BASE VISTORIA INICIAL").catch(() => []),
@@ -362,6 +362,7 @@ export async function carregarTudo(cfg) {
     lerAba(token, sheetSinistro, "SGA!A:AF"),
     lerAba(token, sheetSinistro, "_ATUALIZACAO_INTEGRADOR!A1:B2").catch(() => []),
     sheetConsultores ? lerAba(token, sheetConsultores, "CONSULTORES TEC.") : Promise.resolve([]),
+    lerAba(token, sheetSinistro, "INTEGRAÇÃO!A:F").catch(() => []),
   ]);
 
   // Gerencial / analistas / consultores: aba SIGA (todos os sinistros)
@@ -513,6 +514,30 @@ export async function carregarTudo(cfg) {
     if (colDataAutoriz >= 0) { const d = paraIso(itens[0][colDataAutoriz]); if (d) p.dataAutorizado = d; }  // data da autorização vem do SGA
   }
   incorporarStatusSga(processos, sga);
+
+  // INTEGRAÇÃO ("SIGA + mais um pouco"): a coluna F "Situação Evento" é o status oficial
+  // do evento e passa a ditar o statusSiga. Casa com o processo pelo protocolo SIGA
+  // (col A "Numero"). O statusSga e a divergência SIGA×SGA seguem iguais; só recomputa os
+  // sinais derivados (negado/concluído/regulação) com o statusSiga já vindo da INTEGRAÇÃO.
+  {
+    const getInt = indexador(integracao[0] || []);
+    const situacaoEvento = new Map();
+    for (const linha of integracao.slice(1)) {
+      const prot = norm(getInt(linha, "Numero", "PROTOCOLO SIGA"));
+      const sit = trim(getInt(linha, "Situação Evento", "SITUACAO EVENTO"));
+      if (prot && sit && !situacaoEvento.has(prot)) situacaoEvento.set(prot, sit);
+    }
+    for (const p of processos) {
+      if (!p.protocoloSiga) continue;                      // só-SGA não tem protocolo SIGA
+      const sit = situacaoEvento.get(norm(p.protocoloSiga));
+      if (!sit) continue;                                  // sem a INTEGRAÇÃO, mantém o status da aba SIGA
+      p.statusSiga = sit;
+      const s = sinais(p.statusSiga, p.statusSga);
+      p._negado = s.negado;
+      p._concluido = s.concluido;
+      if (p.setor === "REGULADORES") p.statusRegulacao = s.statusRegulacao;
+    }
+  }
 
   // Complementa oficina SIGA e marcos do reparo com a fonte mantida pelos consultores.
   // A chave usa protocolo + tarefa; placa desempata quando há mais de uma linha para a mesma tarefa.
