@@ -313,8 +313,13 @@ function diasUteis(inicioIso, fimIso) {
   return String(sinal * n);
 }
 
-/** Monta, a partir da INTEGRAÇÃO + SGA + TAREFAS, as linhas que a aba SIGA entregava ao painel ([cabeçalho, ...linhas]). */
-export function linhasSigaDaIntegracao(integracao, sga, tarefas) {
+/** Monta, a partir da INTEGRAÇÃO + SGA + TAREFAS, as linhas que a aba SIGA entregava ao painel ([cabeçalho, ...linhas]).
+ *  opts.statusExtra (Set de STATUS SIGA normalizados): em vez dos ATIVOS (com tarefa aberta), devolve os
+ *  INATIVOS (sem tarefa) cujo STATUS SIGA está no conjunto — usado para mostrar fechados (cancelado/arquivado)
+ *  só nos gráficos de status. opts.excluirNumeros: protocolos SIGA a pular (os que já entram como ativos). */
+export function linhasSigaDaIntegracao(integracao, sga, tarefas, opts = {}) {
+  const modoExtra = opts.statusExtra instanceof Set;
+  const excluir = opts.excluirNumeros instanceof Set ? opts.excluirNumeros : null;
   const cabI = (integracao && integracao[0]) || [];
   const gi = indexador(cabI);
   const opcional = {};
@@ -343,10 +348,18 @@ export function linhasSigaDaIntegracao(integracao, sga, tarefas) {
     const g = (...n) => trim(gi(linha, ...n));
     const numero = g("Numero", "Número", "PROTOCOLO SIGA");
     if (!numero || vistos.has(norm(numero))) continue;
+    if (excluir && excluir.has(norm(numero))) continue;
     const tarefa = g(TAREFA_INTEGRACAO);
     const evento = opcional.evento ? g(...opcional.evento) : "";
     const veiculo = opcional.veiculo ? g(...opcional.veiculo) : "";
-    if (!tarefa && !evento && !veiculo) continue;   // sem processo aberto na aba SIGA
+    const temAberto = !!(tarefa || evento || veiculo);
+    if (modoExtra) {
+      if (temAberto) continue;   // ativo entra pelo fluxo normal, não como extra
+      const stSiga = norm(g("STATUS SIGA", "Situação Evento", "Situacao Evento"));
+      if (!opts.statusExtra.has(stSiga)) continue;   // só os status alvo (cancelado/arquivado)
+    } else if (!temAberto) {
+      continue;   // sem processo aberto na aba SIGA
+    }
     vistos.add(norm(numero));
 
     const protocoloSga = g("PROTOCOLO") || (g("Integração", "Integracao").match(/\d+/) || [""])[0];
@@ -514,12 +527,25 @@ function mapProcessoRegulador(get) {
 }
 
 /* ----------------------------------------------------------- carga completa */
+// "Última atualização" = quando a planilha foi modificada pela última vez (modifiedTime do Drive),
+// não a célula _ATUALIZACAO_INTEGRADOR (que o integrador às vezes não regrava). Precisa de escopo
+// Drive; se falhar (sem acesso/escopo), devolve "" e o chamador cai na célula do integrador.
+async function modificadoEmDrive(saJson, sheetId) {
+  try {
+    const t = await obterToken(saJson, "https://www.googleapis.com/auth/drive.metadata.readonly");
+    const url = `https://www.googleapis.com/drive/v3/files/${sheetId}?fields=modifiedTime&supportsAllDrives=true`;
+    const r = await fetch(url, { headers: { authorization: "Bearer " + t } });
+    const j = await r.json();
+    return j && j.modifiedTime ? j.modifiedTime : "";
+  } catch (_) { return ""; }
+}
+
 export async function carregarTudo(cfg) {
   const { saJson, sheetSinistro, sheetReguladores, sheetConsultores } = cfg;
   const token = await obterToken(saJson);
 
   // Lê as abas necessárias EM PARALELO (corta a latência e evita timeout da função na Vercel).
-  const [baseAna, baseVis, reg, ofiAba, sga, atualizacao, consultores, integracao, tarefas] = await Promise.all([
+  const [baseAna, baseVis, reg, ofiAba, sga, atualizacao, consultores, integracao, tarefas, modificadoDrive] = await Promise.all([
     lerAba(token, sheetSinistro, "BASE REGULADOR ANALISTA").catch(() => []),
     lerAba(token, sheetSinistro, "BASE VISTORIA INICIAL").catch(() => []),
     sheetReguladores ? lerAba(token, sheetReguladores, "REGULADORES").catch(() => []) : Promise.resolve([]),
@@ -529,6 +555,7 @@ export async function carregarTudo(cfg) {
     sheetConsultores ? lerAba(token, sheetConsultores, "CONSULTORES TEC.") : Promise.resolve([]),
     lerAba(token, sheetSinistro, "INTEGRAÇÃO!A:AF").catch(() => []),
     lerAba(token, sheetSinistro, "TAREFAS!A:C").catch(() => []),
+    modificadoEmDrive(saJson, sheetSinistro),
   ]);
 
   // Gerencial / analistas / consultores: base = aba INTEGRAÇÃO (processos com tarefa aberta no SIGA), com as
@@ -755,6 +782,30 @@ export async function carregarTudo(cfg) {
     }
   }
 
+  // Fechados "só para os gráficos de status": processos CANCELADO/ARQUIVADO sem tarefa aberta no SIGA
+  // (ficam FORA da contagem operacional), montados da INTEGRAÇÃO + SGA. Vão num array SEPARADO
+  // (statusExtra) que o cliente mescla apenas no gráfico "Por status (SGA)" e na matriz SIGA×SGA — nunca
+  // nos indicadores, na lista ou na tabela por pessoa. Só com base INTEGRAÇÃO (a aba SIGA não lista inativos).
+  // Exclui protocolos que já estão em `processos` (ativos e só-SGA negado/exclusivo) p/ não duplicar.
+  const statusExtra = [];
+  if (baseProcessos === "INTEGRAÇÃO") {
+    const ALVO = new Set(["CANCELADO", "ARQUIVADO", "ARQUIVADO POR COTA"]);
+    const jaNoPainel = new Set(processos.map((p) => norm(p.protocoloSiga)).filter(Boolean));
+    const extraSiga = linhasSigaDaIntegracao(integracao, sga, tarefas, { statusExtra: ALVO, excluirNumeros: jaNoPainel });
+    const getExtra = indexador(extraSiga[0] || []);
+    for (const linha of extraSiga.slice(1)) {
+      const p = mapProcessoSiga((...n) => getExtra(linha, ...n));
+      if (!p.protocoloSiga) continue;
+      p._soStatus = true;
+      // membership nos dashboards de status (o cliente filtra statusExtra por _grupos)
+      const grupos = ["sinistro"];
+      if (trim(p.analista)) grupos.push("analistas");
+      if (trim(p.consultorTecnico)) grupos.push("consultores");
+      p._grupos = grupos;
+      statusExtra.push(p);
+    }
+  }
+
   // Complementa oficina SIGA e marcos do reparo com a fonte mantida pelos consultores.
   // A chave usa protocolo + tarefa; placa desempata quando há mais de uma linha para a mesma tarefa.
   if (consultores.length > 1) {
@@ -855,12 +906,14 @@ export async function carregarTudo(cfg) {
     oficinas,
     setores: setoresReais.length ? setoresReais : ["ANALISTAS", "VIDROS", "REGULADORES", "CONSULTORES"],
   };
-  const registrado = trim(atualizacao[1]?.[1]);
+  // "Atualizado em" = última modificação da planilha (Drive). Se o Drive não respondeu, cai na
+  // célula ATUALIZADO_EM de _ATUALIZACAO_INTEGRADOR (que pode estar defasada se o integrador não regravou).
+  const registrado = trim(modificadoDrive) || trim(atualizacao[1]?.[1]);
   const dataRegistro = registrado ? new Date(registrado) : null;
   const gerado = dataRegistro && !Number.isNaN(dataRegistro.valueOf())
     ? { iso: dataRegistro.toISOString(), br: dataRegistro.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) }
     : { iso: '', br: 'Não informado' };
-  return { processos, listas, gerado, analises: analisesSga.length ? analisesSga : analises, vistorias, baseProcessos };
+  return { processos, listas, gerado, analises: analisesSga.length ? analisesSga : analises, vistorias, baseProcessos, statusExtra };
 }
 
 /* ----------------------------------------------------------- gravação (Fase 2): Data da Vistoria Inicial */

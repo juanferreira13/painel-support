@@ -99,7 +99,9 @@
         { rot: "Participação", key: "participacao", classe: "num", tipo: "moeda" },
         { rot: "Data do comunicado", key: "dataComunicado", classe: "fixo", tipo: "data" },
         { rot: "Classif. negativa", key: "classif" },
-        COL_DIAS,
+        // "Dias" dos analistas = dias ÚTEIS desde o comunicado (bate com o NETWORKDAYS do relatório
+        // de origem; desconta fim de semana e feriado nacional), não dias corridos em aberto.
+        { rot: "Dias úteis do comunicado", key: "diasUteisComunicado", classe: "num" },
         { rot: "Dias em atraso", key: "diasAtrasoSiga", classe: "num" },   // col O do SIGA: atraso da tarefa vinculada
         COL_SIGA, COL_SGA,
       ],

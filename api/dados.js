@@ -58,13 +58,16 @@ export default async function handler(req, res) {
     if (!cache.dados || agora - cache.t > TTL) {
       cache = { t: agora, dados: await carregarTudo({ saJson, sheetSinistro, sheetReguladores, sheetConsultores }), erro: null };
     }
-    const { processos, listas, gerado, analises, vistorias } = cache.dados;
-    // "Atualizado em" do topo = horário da última emissão/atualização efetiva dos relatórios
-    // (coluna ATUALIZADO_EM de _ATUALIZACAO_INTEGRADOR, lida em carregarTudo), não a hora em que
-    // a página foi aberta — por isso NÃO muda a cada refresh, só quando o integrador roda de novo.
+    const { processos, listas, gerado, analises, vistorias, statusExtra } = cache.dados;
+    // "Atualizado em" do topo = última modificação da planilha (modifiedTime do Drive, lido em
+    // carregarTudo); se o Drive não respondeu, cai na célula ATUALIZADO_EM de _ATUALIZACAO_INTEGRADOR.
     const saida = processos.filter(vePermitido);
+    // statusExtra = fechados (cancelado/arquivado) só p/ os gráficos de status; permissão pelos _grupos.
+    const vePermitidoExtra = (p) => permitidos.some((k) => (p._grupos || []).includes(k));
+    const saidaExtra = (statusExtra || []).filter(vePermitidoExtra);
     const veReguladores = permitidos.includes('reguladores');
     return json(res, 200, { chave: permitidos[0], papel, permitidos, processos: saida, gerado, listas, fonte: FONTE,
+      statusExtra: saidaExtra,
       analises: veReguladores ? analises : [], vistorias: veReguladores ? vistorias : [] });
   } catch (e) {
     cache = { t: 0, dados: null, erro: String(e && e.message || e) };

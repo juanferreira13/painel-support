@@ -98,6 +98,15 @@
     return v === null || v === undefined ? "" : v;
   }
   const statusNorm = (v) => GS.semAcento(v).trim().replace(/\s+/g, " ");
+  // Equivalências SIGA×SGA só para COMPARAÇÃO (não muda o rótulo exibido nos gráficos): o SGA detalha
+  // CANCELADO/ARQUIVADO em CONSIDERAR/DESCONSIDERAR, que no SIGA são apenas CANCELADO/ARQUIVADO —
+  // colapsa para não acusar divergência de status indevida.
+  const statusComparavel = (v) => {
+    const s = statusNorm(v);
+    if (s === "CANCELADO CONSIDERAR" || s === "CANCELADO DESCONSIDERAR") return "CANCELADO";
+    if (s === "ARQUIVADO CONSIDERAR" || s === "ARQUIVADO DESCONSIDERAR") return "ARQUIVADO";
+    return s;
+  };
   const statusSemComparacao = new Set(["EXCLUIR", "NOTIFICADO", "NOTIFICADOS", "NOTIFICADA", "ONLINE"]);
   // Regra geral: processos com status SGA EXCLUIR / NOTIFICADO / ONLINE não entram
   // nos demais gráficos, indicadores e na lista — só no card "Status exclusivos do
@@ -106,11 +115,11 @@
   const statusExclusivoDe = (p) => { const s = GS.semAcento(p.statusSga).trim(); return STATUS_EXCLUSIVO.includes(s) ? s : ""; };
   const ehStatusExclusivo = (p) => !!statusExclusivoDe(p);
   const divergente = (p) => {
-    const siga = statusNorm(p.statusSiga), sga = statusNorm(p.statusSga);
+    const siga = statusComparavel(p.statusSiga), sga = statusComparavel(p.statusSga);
     return !!siga && !!sga && siga !== sga && !statusSemComparacao.has(siga) && !statusSemComparacao.has(sga);
   };
   const classeStatusMatriz = (a, b) => {
-    const siga = statusNorm(a), sga = statusNorm(b);
+    const siga = statusComparavel(a), sga = statusComparavel(b);
     if (!siga || !sga || statusSemComparacao.has(siga) || statusSemComparacao.has(sga)) return "";
     return siga === sga ? "status-ok" : "status-divergente";
   };
@@ -1018,6 +1027,10 @@
       const acompanharDiretoria = chave === "reguladores" && (Array.isArray(estado.tarefa) ? estado.tarefa : [estado.tarefa]).some((t) => tarefasDiretoria.has(statusNorm(t)));
       const linhasTabela = aplicarFiltros(dados.processos, cfg, dados, estado).filter((p) => acompanharDiretoria || !acompanhamentoDiretoria(p));
       const linhas = chave === "reguladores" ? linhasTabela.filter((p) => !acompanhamentoDiretoria(p)) : linhasTabela;
+      // Fechados (cancelado/arquivado) só para o gráfico "Por status (SGA)" e a matriz SIGA×SGA: ficam num
+      // array à parte (dados.statusExtra) e são mesclados APENAS nestes dois — nunca nos indicadores, na
+      // lista ou na tabela por pessoa (que seguem com `linhas`, sem os fechados).
+      const linhasStatus = linhas.concat(aplicarFiltros(dados.statusExtra || [], cfg, dados, estado));
       for (const b of botoesVidros) { b.classList.toggle("ativo", estado.soVidros); b.setAttribute("aria-pressed", String(!!estado.soVidros)); }
       if (cards.especiais) {
         const vistos = new Set();
@@ -1035,7 +1048,7 @@
       if (cfg.modelo === "pendencia") {
         if (cards.situacao) {
           if (GS.FONTE.live)
-            barrasPorCampo(cards.situacao.corpo, linhas, (p) => p.statusSga || "", null, (k) => { alterna(estado.fsga, k); sincFiltros(); atualizar(); }, estado, "fsga", 12);
+            barrasPorCampo(cards.situacao.corpo, linhasStatus, (p) => p.statusSga || "", null, (k) => { alterna(estado.fsga, k); sincFiltros(); atualizar(); }, estado, "fsga", 12);
           else
             barrasPorCampo(cards.situacao.corpo, linhas, (p) => norm(p.situacao), [...dados.listas.situacoes, ""], (k) => { estado.situacao = estado.situacao === k ? null : k; sincFiltros(); atualizar(); }, estado, "situacao");
         }
@@ -1046,10 +1059,10 @@
         if (cards.evento) barrasPorCampo(cards.evento.corpo, linhas, (p) => p.evento || "", null, togFil("evento"), estado, "evento", 12);
         if (cards.cobertura) barrasPorCampo(cards.cobertura.corpo, linhas, (p) => p.cobertura || "", null, togFil("cobertura"), estado, "cobertura", 12);
         if (cards.cidade) barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFil("cidade"), estado, "cidade", 12);
-        if (cards.matriz) G.matriz(cards.matriz.corpo, linhas, (p) => p.statusSiga, (p) => p.statusSga, (a, b) => { porArr(estado.fsiga, a); porArr(estado.fsga, b); sincFiltros(); atualizar(); }, "Status SIGA", "Status SGA", null, classeStatusMatriz);
+        if (cards.matriz) G.matriz(cards.matriz.corpo, linhasStatus, (p) => p.statusSiga, (p) => p.statusSga, (a, b) => { porArr(estado.fsiga, a); porArr(estado.fsga, b); sincFiltros(); atualizar(); }, "Status SIGA", "Status SGA", null, classeStatusMatriz);
         if (cards.oficinas) barrasPorCampo(cards.oficinas.corpo, dados.listas.oficinas || [], (o) => norm(o.consultor || ''), null, (k) => { alterna(estado.pessoa, k); sincFiltros(); atualizar(); }, estado, "pessoa", 20);
       } else if (cfg.modelo === "regulacao") {
-        barrasPorCampo(cards.status.corpo, linhas, (p) => p.statusSga || "", null, (k) => { alterna(estado.fsga, k); sincFiltros(); atualizar(); }, estado, "fsga", 12);
+        barrasPorCampo(cards.status.corpo, linhasStatus, (p) => p.statusSga || "", null, (k) => { alterna(estado.fsga, k); sincFiltros(); atualizar(); }, estado, "fsga", 12);
         if (cards.cidade) barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, (k) => { alterna(estado.cidade, k); sincFiltros(); atualizar(); }, estado, "cidade", 12);
         if (cards.etapa) {
           const aguardando = linhas.filter((p) => naEtapa(p, cfg) && !p._concluido && !p._negado);
@@ -1109,7 +1122,7 @@
             cards.detalheAnalises.append(titulo, el('p', { class: 'sub' }, 'A lista geral mostra apenas os processos atualmente disponíveis neste setor.'), limpar, rolagem);
           }
         }
-        if (cards.matriz) G.matriz(cards.matriz.corpo, linhas, (p) => p.statusSiga, (p) => p.statusSga, (a, b) => { porArr(estado.fsiga, a); porArr(estado.fsga, b); sincFiltros(); atualizar(); });
+        if (cards.matriz) G.matriz(cards.matriz.corpo, linhasStatus, (p) => p.statusSiga, (p) => p.statusSga, (a, b) => { porArr(estado.fsiga, a); porArr(estado.fsga, b); sincFiltros(); atualizar(); });
         if (cards.tarefaOrc) {
           const base = linhas.filter((p) => !p._concluido && !p._negado);
           G.matriz(cards.tarefaOrc.corpo, base, (p) => tarefaBI(p, cfg), (p) => p.responsavel || "", (a, b) => { porArr(estado.tarefa, a); porArr(estado.pessoa, b); sincFiltros(); atualizar(); }, "Tarefa", "Orçamentista");
@@ -1127,7 +1140,7 @@
         barrasPorCampo(cards.estado.corpo, linhas, (p) => p.uf || "", null, togFiltro("uf"), estado, "uf", 14);
         barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFiltro("cidade"), estado, "cidade", 12);
         barrasPorCampo(cards.coop.corpo, linhas, (p) => p.cooperativa || "", (dados.listas.cooperativas || []).slice(), togFiltro("cooperativa"), estado, "cooperativa");
-        G.matriz(cards.matriz.corpo, linhas, (p) => p.statusSiga, (p) => p.statusSga, (a, b) => { porArr(estado.fsiga, a); porArr(estado.fsga, b); sincFiltros(); atualizar(); });
+        G.matriz(cards.matriz.corpo, linhasStatus, (p) => p.statusSiga, (p) => p.statusSga, (a, b) => { porArr(estado.fsiga, a); porArr(estado.fsga, b); sincFiltros(); atualizar(); });
         motivosNegativa(cards.motivos.corpo, linhas, estado, (k) => { alterna(estado.motivoNeg, k); sincFiltros(); atualizar(); });
       }
       listaProcessos(listaCard.corpo, linhasTabela, cfg, estado, aoEditarCelula);

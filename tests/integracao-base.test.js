@@ -131,7 +131,32 @@ test('INTEGRAÇÃO sem a coluna TAREFA SIGA: continua lendo a aba SIGA', async (
   assert.deepEqual(r.processos.map((p) => p.protocoloSiga), ['2025-7']);
 });
 
-test('"Atualizado em" do topo é a emissão do relatório (_ATUALIZACAO_INTEGRADOR), não a hora em que a página foi aberta', async () => {
+test('fechados (cancelado/arquivado) sem tarefa entram só em statusExtra, não nos processos', async () => {
+  // Bob: CANCELADO sem tarefa aberta (vai p/ statusExtra). Cid: EM ANDAMENTO sem tarefa (não é alvo, fica fora de tudo).
+  const bobSga = ['200', 'ASSOCIADO', 'COLISÃO', 'Bob', 'BBB2222', 'Brasília', 'DF', '', '', 'Analista 2',
+    '01/10/2025', '05/10/2025', 'CANCELADO CONSIDERAR', 'Vist', 'Oficina SGA', '123', 'NÃO INFORMADO', '(A)', 'GOL'];
+  const { r } = await carregar({
+    'INTEGRAÇÃO!A:AF': [CAB_INTEG,
+      integ('2025-1', 'FINALIZADO', 'Ana', 'Associado', 'AAA-1111', '100', 'Análise do Processo'),  // ativo
+      integ('2025-5', 'CANCELADO', 'Bob', 'Associado', 'BBB-2222', '200', ''),                        // cancelado sem tarefa
+      integ('2025-6', 'EM ANDAMENTO', 'Cid', 'Associado', 'CCC-3333', '300', '')],                    // em andamento sem tarefa
+    'SGA!A:AF': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO'), bobSga],
+    'TAREFAS!A:C': TAREFAS,
+  });
+  // operacional: só o ativo; os sem tarefa (Bob cancelado, Cid em andamento) ficam fora dos processos
+  assert.deepEqual(r.processos.map((p) => p.protocoloSiga).sort(), ['2025-1']);
+  // statusExtra: só o CANCELADO (Bob); EM ANDAMENTO (Cid) não é status-alvo
+  const extra = r.statusExtra || [];
+  assert.deepEqual(extra.map((p) => p.protocoloSiga).sort(), ['2025-5']);
+  const bob = extra[0];
+  assert.equal(bob._soStatus, true);
+  assert.equal(bob.statusSiga, 'CANCELADO');
+  assert.equal(bob.statusSga, 'CANCELADO CONSIDERAR');   // granular do SGA, preservado (para o gráfico do consultor)
+  assert.ok(bob._grupos.includes('sinistro'));
+  assert.ok(bob._grupos.includes('analistas'));          // tem ANALISTA RESPONSAVEL
+});
+
+test('"Atualizado em" do topo é a última modificação da planilha (modifiedTime do Drive), não a hora da leitura', async () => {
   const { default: handler } = await import('../api/dados.js');
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const env = { ...process.env }, original = globalThis.fetch;
@@ -139,15 +164,20 @@ test('"Atualizado em" do topo é a emissão do relatório (_ATUALIZACAO_INTEGRAD
     GOOGLE_SERVICE_ACCOUNT_JSON: JSON.stringify({ client_email: 'teste@example.invalid', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) }),
     SHEET_SINISTRO: 'gerencial', VIEW_USERS: JSON.stringify({ ana: { senha: 'senha', papel: 'analistas' } }),
   });
-  const emissao = '2020-01-01T08:00:00-03:00';
-  const abas = { '_ATUALIZACAO_INTEGRADOR!A1:B2': [['FONTE', 'ATUALIZADO_EM'], ['SGA', emissao]] };
-  globalThis.fetch = async (url) => String(url).includes('oauth2.googleapis.com') ? { json: async () => ({ access_token: 'teste' }) } :
-    { json: async () => ({ values: abas[decodeURIComponent(String(url).split('/values/')[1].split('?')[0])] || [] }) };
+  const emissaoCelula = '2020-01-01T08:00:00-03:00';   // célula _ATUALIZACAO_INTEGRADOR (defasada)
+  const modificado = '2026-12-10T19:53:23.887Z';        // última modificação real da planilha (Drive)
+  const abas = { '_ATUALIZACAO_INTEGRADOR!A1:B2': [['FONTE', 'ATUALIZADO_EM'], ['SGA', emissaoCelula]] };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('oauth2.googleapis.com')) return { json: async () => ({ access_token: 'teste' }) };
+    if (u.includes('/drive/v3/files/')) return { json: async () => ({ modifiedTime: modificado }) };
+    return { json: async () => ({ values: abas[decodeURIComponent(u.split('/values/')[1].split('?')[0])] || [] }) };
+  };
   const res = { setHeader() {}, end(v) { this.body = JSON.parse(v); } };
   try { await handler({ method: 'GET', headers: { authorization: 'Basic ' + Buffer.from('ana:senha').toString('base64') } }, res); }
   finally { globalThis.fetch = original; process.env = env; }
   assert.equal(res.statusCode, 200);
-  // tem que ser a emissão do relatório, fixa — não a hora da leitura (que mudaria a cada refresh)
-  assert.equal(Date.parse(res.body.gerado.iso), Date.parse(emissao));
-  assert.match(res.body.gerado.br, /^01\/01\/2020,? 08:00$/);
+  // usa a modificação do Drive, não a célula do integrador (que estava 6 anos atrás)
+  assert.equal(Date.parse(res.body.gerado.iso), Date.parse(modificado));
+  assert.notEqual(Date.parse(res.body.gerado.iso), Date.parse(emissaoCelula));
 });

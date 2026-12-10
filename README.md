@@ -18,10 +18,26 @@ a ler a aba SIGA.
 
 ## Atualização de dados e transcrições
 
-O "Atualizado em" do topo é o horário da última emissão/atualização efetiva dos relatórios: a coluna
-`ATUALIZADO_EM` da aba `_ATUALIZACAO_INTEGRADOR`, gravada pelo integrador quando aplica o relatório SGA ao
-gerencial. Por isso não muda a cada refresh da página — só quando o integrador roda de novo. Os dashboards
-reconsultam a API a cada 30 segundos (cache de 30 segundos) para pegar essa atualização assim que ela acontece.
+O "Atualizado em" do topo é a **última modificação da planilha** (`modifiedTime` do Google Drive, lido com a
+conta de serviço — escopo `drive.metadata.readonly`). Reflete qualquer atualização real dos dados, mesmo quando
+o integrador não regrava a célula `ATUALIZADO_EM` da aba `_ATUALIZACAO_INTEGRADOR` (usada como fallback se o Drive
+não responder). Por isso não muda a cada refresh da página — só quando a planilha é efetivamente alterada. Os
+dashboards reconsultam a API a cada 30 segundos (cache de 30 segundos) para pegar a atualização assim que acontece.
+
+### Status fechados nos gráficos (cancelado/arquivado)
+
+O painel mostra só o trabalho **em aberto** (tarefa aberta no SIGA + negados/exclusivos). Para conferência com o
+relatório do SGA, os processos **CANCELADO/ARQUIVADO** sem tarefa aberta entram num conjunto à parte (`statusExtra`,
+montado em `carregarTudo` da INTEGRAÇÃO + SGA) que o cliente mescla **apenas** no gráfico "Por status (SGA)" e na
+matriz SIGA×SGA — nunca nos indicadores, na lista ou na tabela por pessoa (a contagem operacional não muda). No
+gráfico de status os status do SGA aparecem individualmente (ex.: `CANCELADO CONSIDERAR`, `CANCELADO DESCONSIDERAR`,
+`ARQUIVADO CONSIDERAR`). Na **comparação** SIGA×SGA (matriz e indicador de divergência), `CANCELADO CONSIDERAR` e
+`CANCELADO DESCONSIDERAR` equivalem a `CANCELADO`, e `ARQUIVADO CONSIDERAR`/`DESCONSIDERAR` a `ARQUIVADO`, para não
+acusar divergência de status indevida. Finalizados/em andamento não entram (seriam ~17 mil linhas, inviável no payload).
+
+Na lista dos **analistas**, a coluna "Dias" passou a ser **"Dias úteis do comunicado"** (dias úteis desde a data do
+comunicado, descontando fim de semana e feriado nacional — bate com o NETWORKDAYS do relatório), não mais dias
+corridos em aberto. "Dias em atraso" (coluna O do SIGA) continua à parte.
 
 A área Transcrições usa o login individual já existente do painel. Cada usuário consulta apenas seus registros; os logins listados em `TRANSCRICOES_ADMIN_USERS` consultam todos. `larissa` e `support` foram indicados como administradores; inclua outros somente quando identificados.
 

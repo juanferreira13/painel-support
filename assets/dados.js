@@ -245,7 +245,7 @@
         const j = await r.json();
         if (!j || j.configurado === false || !Array.isArray(j.processos)) throw new Error("sem dados ao vivo");
         LIVE = { processos: j.processos, listas: Object.assign({}, LISTAS_DEMO, j.listas || {}), gerado: j.gerado || GS.GERADO,
-                 analises: j.analises || [], vistorias: j.vistorias || [] };
+                 analises: j.analises || [], vistorias: j.vistorias || [], statusExtra: Array.isArray(j.statusExtra) ? j.statusExtra : [] };
         GS.PAPEL = j.papel || null;
         GS.PERMITIDOS = Array.isArray(j.permitidos) && j.permitidos.length ? j.permitidos : null;
         GS.FONTE = j.fonte || { tipo: "sheets", rotulo: "Dados ao vivo (Sheets)", live: true };
@@ -271,7 +271,10 @@
       const overlay = live ? {} : lerOverlay();
       const fonte = live ? live.processos : BASE;
       const processos = fonte.filter(filtro).map((p) => aplicarOverlay(Object.assign({}, p), overlay));
-      return { chave, processos, gerado: GS.GERADO, fonte: GS.FONTE, listas: GS.DB.listas,
+      // fechados só p/ os gráficos de status (cancelado/arquivado): array separado, filtrado por _grupos.
+      const statusExtra = (live && Array.isArray(live.statusExtra) ? live.statusExtra : [])
+        .filter((p) => (p._grupos || []).includes(chave)).map((p) => Object.assign({}, p));
+      return { chave, processos, statusExtra, gerado: GS.GERADO, fonte: GS.FONTE, listas: GS.DB.listas,
                analises: live ? live.analises : [], vistorias: live ? live.vistorias : [] };
     },
     // Grava o preenchimento. Ao vivo: POST /api/salvar (grava a Data da Vistoria
