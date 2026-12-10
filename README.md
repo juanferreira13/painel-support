@@ -18,9 +18,10 @@ a ler a aba SIGA.
 
 ## Atualização de dados e transcrições
 
-O "Atualizado em" do topo é o horário em que o painel leu o Google Sheets pela última vez. Os dashboards consultam
-de novo a cada 30 segundos, e a API guarda os dados em cache por 30 segundos. O integrador continua registrando em
-`_ATUALIZACAO_INTEGRADOR` o horário do relatório SGA aplicado ao gerencial.
+O "Atualizado em" do topo é o horário da última emissão/atualização efetiva dos relatórios: a coluna
+`ATUALIZADO_EM` da aba `_ATUALIZACAO_INTEGRADOR`, gravada pelo integrador quando aplica o relatório SGA ao
+gerencial. Por isso não muda a cada refresh da página — só quando o integrador roda de novo. Os dashboards
+reconsultam a API a cada 30 segundos (cache de 30 segundos) para pegar essa atualização assim que ela acontece.
 
 A área Transcrições usa o login individual já existente do painel. Cada usuário consulta apenas seus registros; os logins listados em `TRANSCRICOES_ADMIN_USERS` consultam todos. `larissa` e `support` foram indicados como administradores; inclua outros somente quando identificados.
 

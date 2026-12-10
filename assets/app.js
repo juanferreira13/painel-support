@@ -89,7 +89,7 @@
     return norm(p[cfg.pessoaCampo]) || p.responsavel || "(sem responsável)";
   };
   function valorColuna(p, col, cfg) {
-    if (col.key === "origemProcesso") return p._somenteSGA ? "Somente SGA" : "SIGA";
+    if (col.key === "origemProcesso") return p._somenteSGA ? (p._naIntegracao ? "SGA + Integração" : "Somente SGA") : "SIGA";
     if (col.key === "analistaEff" || col.key === "consultorEff") return pessoaDe(p, cfg);
     if (col.tipo === "data") return dataBr(p[col.key]);
     if (col.tipo === "moeda") { const v = p[col.key]; return v ? moeda.format(v) : ""; }
@@ -372,7 +372,9 @@
     if (!m.size) { corpo.replaceChildren(el("div", { class: "vazio" }, "Nenhum processo com os filtros atuais.")); return; }
     const t = el("table", { class: "dados" });
     const cab = el("tr");
-    for (const cd of colunasDef) cab.append(el("th", { scope: "col" }, cd.rot));
+    // cabeçalho de status não quebra (o CSS deixa th com white-space:normal): com muitos status ao vivo
+    // a quebra desalinhava tudo. Em uma linha só, a tabela cresce na largura natural e rola em .rolagem.
+    colunasDef.forEach((cd, i) => cab.append(el("th", i === 0 ? { scope: "col" } : { scope: "col", style: "white-space:nowrap" }, cd.rot)));
     t.appendChild(el("thead")).append(cab);
     const tb = t.appendChild(el("tbody"));
     const linhas = [...m.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], "pt-BR"));
@@ -394,7 +396,11 @@
       if (aoClicar) aoAtivar(tr, () => aoClicar(nome));
       tb.append(tr);
     }
-    corpo.replaceChildren(t);
+    // Rolagem horizontal (igual às demais tabelas largas): ao vivo a tabela por analista ganha uma
+    // coluna por status do SGA; com muitos status os cabeçalhos quebravam e desalinhavam. Em .rolagem
+    // a tabela mantém a largura natural (cabeçalhos numa linha) e rola no lugar de espremer.
+    const rolagem = el("div", { class: "rolagem" }); rolagem.append(t);
+    corpo.replaceChildren(rolagem);
   }
 
   /* barras genéricas por campo. `limite` (sem ordemFixa) mostra o top N e agrupa o resto em "Outras".
@@ -563,25 +569,40 @@
     const selects = {};
     estado._multi = {};
     const { campoMulti, fecharPopovers } = criadorMulti(w, estado, aoMudar);
-    function campoSelect(id, rotulo, pares, valorAtual) {
+    function campoSelect(id, rotulo, pares, valorAtual, onChange) {
       const lab = el("label", { class: "campo" }, rotulo);
       const s = el("select");
       s.replaceChildren(...pares.map(([v, t]) => el("option", { value: v }, t)));
       s.value = valorAtual === null ? "*" : valorAtual;
-      s.addEventListener("change", aoMudar);
+      s.addEventListener("change", onChange || aoMudar);
       lab.append(s); selects[id] = s; w.append(lab);
     }
-    function campoData(id, rotulo, valorAtual) {
+    function campoData(id, rotulo, valorAtual, onChange) {
       const lab = el("label", { class: "campo" }, rotulo);
       const inp = el("input", { type: "date", min: "2015-01-01", max: "2099-12-31" });
       inp.value = valorAtual || "";
-      inp.addEventListener("change", aoMudar);
+      inp.addEventListener("change", onChange || aoMudar);
       lab.append(inp); selects[id] = inp; w.append(lab);
     }
-    // Hierarquia Estado -> Cidade: as cidades oferecidas seguem a(s) UF(s) selecionada(s).
+    // 3.1 — opções dependentes do período: só entram valores que têm processo no período (De/Até)
+    // escolhido. dcampoFiltro acompanha o "Data por" do gerencial; nos demais é fixo (cfg.dataCampo).
+    const ordPt = (a, b) => a.localeCompare(b, "pt-BR");
+    const dcampoFiltro = () => cfg.dataCampo || estado.dataCampo || "abertura";
+    const noPeriodo = () => {
+      const dc = dcampoFiltro(), de = estado.dataDe, ate = estado.dataAte;
+      if (!de && !ate) return dados.processos;
+      return dados.processos.filter((p) => { const v = p[dc] || ""; return (!de || v >= de) && (!ate || v <= ate); });
+    };
+    const distintosPer = (chave) => [...new Set(noPeriodo().map((p) => (p[chave] == null ? "" : String(p[chave]))))].sort(ordPt);
+    const distintoPer = (chave) => distintosPer(chave).filter(Boolean);
+    // filtros multivalorados cujas opções seguem o período; recompostos quando De/Até (ou "Data por") mudam.
+    const dinamicos = [];
+    const multiDin = (id, rotulo, paresFn, arr, aoAlterar) => { dinamicos.push({ id, paresFn, arr }); campoMulti(id, rotulo, paresFn(), arr, aoAlterar); };
+    // Hierarquia Estado -> Cidade: as cidades seguem a(s) UF(s) selecionada(s) E o período.
     const cidadesDisponiveis = () => {
-      const base = temFil(estado.uf) ? dados.processos.filter((p) => casa(estado.uf, p.uf || "")) : dados.processos;
-      return [...new Set(base.map((p) => (p.cidade == null ? "" : String(p.cidade))).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+      const base0 = noPeriodo();
+      const base = temFil(estado.uf) ? base0.filter((p) => casa(estado.uf, p.uf || "")) : base0;
+      return [...new Set(base.map((p) => (p.cidade == null ? "" : String(p.cidade))).filter(Boolean))].sort(ordPt);
     };
     const paresCidade = () => [["", "Todas"], ...cidadesDisponiveis().map((c) => [c, c])];
     const atualizarCidades = () => {
@@ -589,48 +610,64 @@
       for (let i = estado.cidade.length - 1; i >= 0; i--) if (!disp.has(estado.cidade[i])) estado.cidade.splice(i, 1);
       if (estado._multi.cidade) estado._multi.cidade.recompor(paresCidade());
     };
-    estado._recomporCidades = atualizarCidades;   // usado pelo sincFiltros (cliques de gráfico na UF)
+    // Recompõe TODOS os filtros dinâmicos (inclui cidade) para o período atual, tirando da seleção
+    // os valores que deixaram de existir no período. Chamado quando o período (De/Até/"Data por") muda.
+    const atualizarDinamicos = () => {
+      for (const d of dinamicos) {
+        const pares = d.paresFn();
+        const disp = new Set(pares.map(([v]) => v));
+        if (Array.isArray(d.arr)) for (let i = d.arr.length - 1; i >= 0; i--) if (!disp.has(d.arr[i])) d.arr.splice(i, 1);
+        if (estado._multi[d.id]) estado._multi[d.id].recompor(pares);
+      }
+      atualizarCidades();
+    };
+    const aoMudarComDin = () => { lerFiltros(estado, cfg); atualizarDinamicos(); aoMudar(); };
+    estado._recomporCidades = atualizarDinamicos;   // sincFiltros e mudanças de UF/período recompõem tudo
     if (cfg.modelo === "geral") {
-      const distintos = (chave) => [...new Set(dados.processos.map((p) => p[chave]))];
-      campoMulti("setor", "Setor", [["", "Todos"], ...(dados.listas.setores || []).map((s) => [s, s])], estado.setor);
-      campoMulti("fsiga", "Status SIGA", [["*", "Todos"], ...distintos("statusSiga").filter(Boolean).sort().map((s) => [s, s])], estado.fsiga);
-      campoMulti("fsga", "Status SGA", [["*", "Todos"], ...distintos("statusSga").sort().map((s) => [s, vazio(s)])], estado.fsga);
+      const setorPresentes = () => new Set(noPeriodo().map((p) => p.setor));
+      const paresSetor = () => { const pres = setorPresentes(); return [["", "Todos"], ...(dados.listas.setores || []).filter((s) => pres.has(s)).map((s) => [s, s])]; };
+      multiDin("setor", "Setor", paresSetor, estado.setor);
+      multiDin("fsiga", "Status SIGA", () => [["*", "Todos"], ...distintoPer("statusSiga").map((s) => [s, s])], estado.fsiga);
+      multiDin("fsga", "Status SGA", () => [["*", "Todos"], ...distintosPer("statusSga").map((s) => [s, vazio(s)])], estado.fsga);
       campoMulti("cidade", "Cidade", paresCidade(), estado.cidade);
     } else {
       const listaPessoas = dados.listas[cfg.pessoas] || [];
-      campoMulti("pessoa", cfg.rotuloPessoa || cfg.rotulo.replace(/e?s$/, ""), [["", "Todos"], ...listaPessoas.map((p) => [p, p])], estado.pessoa);
+      const pessoasPresentes = () => new Set(noPeriodo().map((p) => norm(pessoaDe(p, cfg))));
+      const paresPessoa = () => { const pres = pessoasPresentes(); return [["", "Todos"], ...listaPessoas.filter((nm) => pres.has(norm(nm))).map((p) => [p, p])]; };
+      multiDin("pessoa", cfg.rotuloPessoa || cfg.rotulo.replace(/e?s$/, ""), paresPessoa, estado.pessoa);
       if (cfg.modelo === "pendencia") {
-        const distintos = (chave) => [...new Set(dados.processos.map((p) => (p[chave] == null ? "" : String(p[chave]))))].sort((a, b) => a.localeCompare(b, "pt-BR"));
         // Situação/Pendência saíram da barra: Situação não existe ao vivo e Pendência
         // já é filtrada pelos cartões (Atrasados/Em dia/Concluídos) no topo.
-        campoMulti("fsga", "Status SGA", [["*", "Todos"], ...distintos("statusSga").map((s) => [s, s === "" ? "(não preenchido)" : s])], estado.fsga);
-        campoMulti("evento", "Evento", [["", "Todos"], ...distintos("evento").filter(Boolean).map((s) => [s, s])], estado.evento);
-        campoMulti("cobertura", "Tipo de evento", [["", "Todas"], ...distintos("cobertura").filter(Boolean).map((s) => [s, s])], estado.cobertura);
+        multiDin("fsga", "Status SGA", () => [["*", "Todos"], ...distintosPer("statusSga").map((s) => [s, s === "" ? "(não preenchido)" : s])], estado.fsga);
+        multiDin("evento", "Evento", () => [["", "Todos"], ...distintoPer("evento").map((s) => [s, s])], estado.evento);
+        multiDin("cobertura", "Tipo de evento", () => [["", "Todas"], ...distintoPer("cobertura").map((s) => [s, s])], estado.cobertura);
         campoMulti("cidade", "Cidade", paresCidade(), estado.cidade);
-        campoMulti("cooperativa", "Cooperativa", [["", "Todas"], ...distintos("cooperativa").filter(Boolean).map((s) => [s, s])], estado.cooperativa);
-        if (cfg.chave !== "consultores") campoMulti("consultor", "Consultor comercial", [["", "Todos"], ...distintos("consultor").filter(Boolean).map((s) => [s, s])], estado.consultor);
+        multiDin("cooperativa", "Cooperativa", () => [["", "Todas"], ...distintoPer("cooperativa").map((s) => [s, s])], estado.cooperativa);
+        if (cfg.chave !== "consultores") multiDin("consultor", "Consultor comercial", () => [["", "Todos"], ...distintoPer("consultor").map((s) => [s, s])], estado.consultor);
       } else if (cfg.modelo === "regulacao") {
-        const distintos = (chave) => [...new Set(dados.processos.map((p) => (p[chave] == null ? "" : String(p[chave]))))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-        campoMulti("reguladorAnalista", "Reg. analista", [["", "Todos"], ...(dados.listas.reguladoresAnalistas || []).map((p) => [p, p])], estado.reguladorAnalista);
-        campoMulti("fsiga", "Status SIGA", [["*", "Todos"], ...distintos("statusSiga").filter(Boolean).map((s) => [s, s])], estado.fsiga);
-        campoMulti("fsga", "Status SGA", [["*", "Todos"], ...distintos("statusSga").map((s) => [s, s === "" ? "(não preenchido)" : s])], estado.fsga);
+        const listaRegAna = dados.listas.reguladoresAnalistas || [];
+        const regAnaPresentes = () => new Set(noPeriodo().map((p) => norm(p.reguladorAnalista)));
+        const paresRegAna = () => { const pres = regAnaPresentes(); return [["", "Todos"], ...listaRegAna.filter((nm) => pres.has(norm(nm))).map((p) => [p, p])]; };
+        multiDin("reguladorAnalista", "Reg. analista", paresRegAna, estado.reguladorAnalista);
+        multiDin("fsiga", "Status SIGA", () => [["*", "Todos"], ...distintoPer("statusSiga").map((s) => [s, s])], estado.fsiga);
+        multiDin("fsga", "Status SGA", () => [["*", "Todos"], ...distintosPer("statusSga").map((s) => [s, s === "" ? "(não preenchido)" : s])], estado.fsga);
         campoMulti("cidade", "Cidade", paresCidade(), estado.cidade);
       }
     }
-    // filtros comuns: Estado + Tarefa + Período (data por dashboard)
-    const distinto = (campo) => [...new Set(dados.processos.map((p) => (p[campo] == null ? "" : String(p[campo]))).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-    const ufs = distinto("uf");
-    if (ufs.length) campoMulti("uf", "Estado", [["", "Todos"], ...ufs.map((u) => [u, u])], estado.uf, atualizarCidades);
-    const tarefas = cfg.etapa
-      ? [...new Set(dados.processos.map((p) => tarefaBI(p, cfg)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"))
-      : distinto("tarefa");
-    if (tarefas.length) campoMulti("tarefa", "Tarefa", [["", "Todas"], ...tarefas.map((t) => [t, t])], estado.tarefa);
-    // data: analistas=comunicado, reguladores/consultores=autorização; gerencial escolhe entre as duas
+    // filtros comuns: Estado + Tarefa (também seguem o período)
+    const ufsList = () => distintoPer("uf");
+    if (ufsList().length) multiDin("uf", "Estado", () => [["", "Todos"], ...ufsList().map((u) => [u, u])], estado.uf, atualizarCidades);
+    const tarefasList = () => cfg.etapa
+      ? [...new Set(noPeriodo().map((p) => tarefaBI(p, cfg)).filter(Boolean))].sort(ordPt)
+      : distintoPer("tarefa");
+    if (tarefasList().length) multiDin("tarefa", "Tarefa", () => [["", "Todas"], ...tarefasList().map((t) => [t, t])], estado.tarefa);
+    // data: analistas=comunicado, reguladores/consultores=autorização; gerencial escolhe entre as duas.
+    // Mudar o período (ou "Data por") recompõe as opções dos filtros (aoMudarComDin -> atualizarDinamicos).
     const NOMES_DATA = { dataComunicado: "comunicado", dataAutorizado: "autorização", abertura: "abertura" };
-    if (!cfg.dataCampo) campoSelect("dataCampo", "Data por", [["dataComunicado", "Data comunicado"], ["dataAutorizado", "Data autorização"]], estado.dataCampo);
+    if (!cfg.dataCampo) campoSelect("dataCampo", "Data por", [["dataComunicado", "Data comunicado"], ["dataAutorizado", "Data autorização"]], estado.dataCampo, aoMudarComDin);
     const rotD = cfg.dataCampo ? (NOMES_DATA[cfg.dataCampo] || "") : "";
-    campoData("dataDe", "De" + (rotD ? " (" + rotD + ")" : ""), estado.dataDe);
-    campoData("dataAte", "Até", estado.dataAte);
+    campoData("dataDe", "De" + (rotD ? " (" + rotD + ")" : ""), estado.dataDe, aoMudarComDin);
+    campoData("dataAte", "Até", estado.dataAte, aoMudarComDin);
     const busca = el("input", { type: "search", placeholder: "protocolo, nome, terceiro ou placa" });
     busca.value = estado.busca || "";
     const labB = el("label", { class: "campo" }, "Buscar"); labB.append(busca); w.append(labB);
@@ -641,8 +678,8 @@
     // SGA (p.oficinaSga); casar em qualquer um dos lados (ver aplicarFiltros) mostra todos os
     // processos vinculados à oficina, mesmo os divergentes (vinculados só em um dos sistemas).
     if (cfg.chave === "consultores") {
-      const oficinas = [...new Set(dados.processos.map(fantasiaOficina).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-      if (oficinas.length) campoMulti("oficina", "Oficina", [["", "Todas"], ...oficinas.map((o) => [o, o])], estado.oficina);
+      const oficinasList = () => [...new Set(noPeriodo().map(fantasiaOficina).filter(Boolean))].sort(ordPt);
+      if (oficinasList().length) multiDin("oficina", "Oficina", () => [["", "Todas"], ...oficinasList().map((o) => [o, o])], estado.oficina);
     }
     const limpar = el("button", { class: "botao claro", type: "button" }, "Limpar filtros");
     limpar.addEventListener("click", () => {

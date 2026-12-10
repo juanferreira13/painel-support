@@ -131,7 +131,7 @@ test('INTEGRAÇÃO sem a coluna TAREFA SIGA: continua lendo a aba SIGA', async (
   assert.deepEqual(r.processos.map((p) => p.protocoloSiga), ['2025-7']);
 });
 
-test('"Atualizado em" do topo é a hora em que o painel leu o Sheets, não a data do último registro', async () => {
+test('"Atualizado em" do topo é a emissão do relatório (_ATUALIZACAO_INTEGRADOR), não a hora em que a página foi aberta', async () => {
   const { default: handler } = await import('../api/dados.js');
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const env = { ...process.env }, original = globalThis.fetch;
@@ -139,15 +139,15 @@ test('"Atualizado em" do topo é a hora em que o painel leu o Sheets, não a dat
     GOOGLE_SERVICE_ACCOUNT_JSON: JSON.stringify({ client_email: 'teste@example.invalid', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) }),
     SHEET_SINISTRO: 'gerencial', VIEW_USERS: JSON.stringify({ ana: { senha: 'senha', papel: 'analistas' } }),
   });
-  const abas = { '_ATUALIZACAO_INTEGRADOR!A1:B2': [['FONTE', 'ATUALIZADO_EM'], ['SGA', '2020-01-01T08:00:00-03:00']] };
+  const emissao = '2020-01-01T08:00:00-03:00';
+  const abas = { '_ATUALIZACAO_INTEGRADOR!A1:B2': [['FONTE', 'ATUALIZADO_EM'], ['SGA', emissao]] };
   globalThis.fetch = async (url) => String(url).includes('oauth2.googleapis.com') ? { json: async () => ({ access_token: 'teste' }) } :
     { json: async () => ({ values: abas[decodeURIComponent(String(url).split('/values/')[1].split('?')[0])] || [] }) };
   const res = { setHeader() {}, end(v) { this.body = JSON.parse(v); } };
-  const antes = Date.now();
   try { await handler({ method: 'GET', headers: { authorization: 'Basic ' + Buffer.from('ana:senha').toString('base64') } }, res); }
   finally { globalThis.fetch = original; process.env = env; }
   assert.equal(res.statusCode, 200);
-  const lido = Date.parse(res.body.gerado.iso);
-  assert.ok(lido >= antes - 1000 && lido <= Date.now() + 1000, 'deve ser a hora da leitura: ' + res.body.gerado.iso);
-  assert.match(res.body.gerado.br, /^\d{2}\/\d{2}\/\d{4},? \d{2}:\d{2}$/);
+  // tem que ser a emissão do relatório, fixa — não a hora da leitura (que mudaria a cada refresh)
+  assert.equal(Date.parse(res.body.gerado.iso), Date.parse(emissao));
+  assert.match(res.body.gerado.br, /^01\/01\/2020,? 08:00$/);
 });

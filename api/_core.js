@@ -265,7 +265,41 @@ function indexadorEspremido(cabecalho) {
     return "";
   };
 }
-// Dias úteis como o NETWORKDAYS do Google: seg a sex, contando o 1º e o último dia; negativo se o início vier depois.
+// Domingo de Páscoa (algoritmo de Gauss/Computus), em timestamp UTC à meia-noite.
+function pascoaUtc(ano) {
+  const a = ano % 19, b = Math.floor(ano / 100), c = ano % 100;
+  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1;
+  return Date.UTC(ano, mes - 1, dia);
+}
+// Feriados NACIONAIS (os que o NETWORKDAYS do relatório desconta): fixos + Sexta-feira Santa.
+// Consciência Negra (20/11) virou nacional só a partir de 2024 (Lei 14.759/2024). Carnaval e
+// Corpus Christi são ponto facultativo, não feriado nacional, então ficam de fora.
+const _feriadosCache = new Map();
+function feriadosNacionais(ano) {
+  if (_feriadosCache.has(ano)) return _feriadosCache.get(ano);
+  const d = (m, dia) => Date.UTC(ano, m - 1, dia);
+  const lista = [d(1, 1), d(4, 21), d(5, 1), d(9, 7), d(10, 12), d(11, 2), d(11, 15), d(12, 25),
+    pascoaUtc(ano) - 2 * 864e5];
+  if (ano >= 2024) lista.push(d(11, 20));
+  _feriadosCache.set(ano, lista);
+  return lista;
+}
+// Quantos feriados nacionais caem em dia útil (seg–sex) dentro de [a, b] inclusive.
+function feriadosUteisEntre(a, b) {
+  let n = 0;
+  for (let ano = new Date(a).getUTCFullYear(); ano <= new Date(b).getUTCFullYear(); ano++) {
+    for (const f of feriadosNacionais(ano)) {
+      if (f >= a && f <= b) { const dow = new Date(f).getUTCDay(); if (dow !== 0 && dow !== 6) n++; }
+    }
+  }
+  return n;
+}
+// Dias úteis como o NETWORKDAYS do Google: seg a sex, contando o 1º e o último dia, descontando os
+// feriados nacionais que caem no período; negativo se o início vier depois.
 function diasUteis(inicioIso, fimIso) {
   if (!inicioIso || !fimIso) return "";
   const utc = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
@@ -275,6 +309,7 @@ function diasUteis(inicioIso, fimIso) {
   let n = Math.floor(dias / 7) * 5;
   const semana = new Date(a).getUTCDay();
   for (let i = 0; i < dias % 7; i++) { const d = (semana + i) % 7; if (d !== 0 && d !== 6) n++; }
+  n -= feriadosUteisEntre(a, b);
   return String(sinal * n);
 }
 
@@ -346,6 +381,9 @@ export function linhasSigaDaIntegracao(integracao, sga, tarefas) {
 }
 
 const STATUS_APENAS_SGA = new Set(["EXCLUIR", "ONLINE", "NOTIFICADO"]);
+// processo criado só pela aba SGA por causa de um status exclusivo (EXCLUIR/ONLINE/NOTIFICADO).
+// O negado não se funde com ele: são cadastros distintos do mesmo envolvido (mostra as duas linhas).
+const ehExclusivoSoSga = (p) => p._somenteSGA === true && STATUS_APENAS_SGA.has(norm(p.statusSga));
 const chaveProcesso = (protocolo, cobertura, nome) => {
   const partes = [protocolo, cobertura, nome].map(norm);
   return partes.every(Boolean) ? partes.join("|") : "";
@@ -427,9 +465,15 @@ export function incorporarStatusSga(processos, tabela) {
     const chave = chaveProcesso(protocoloSga, cobertura, nome);
     if (!chave) continue;   // sem identificação suficiente não inventa vínculo
     const existentes = porChave.get(chave);
-    if (existentes) {   // já está na base: só marca esse envolvido como negado, não duplica
-      for (const p of existentes) {
+    // NEGADO e EXCLUIR/ONLINE/NOTIFICADO são cadastros DIFERENTES do mesmo envolvido: não se fundem.
+    // Só marca negado num processo que NÃO é um exclusivo só-SGA (base/ativo); se a única coisa que
+    // existe pra esse envolvido é um exclusivo, o negado entra como linha SEPARADA (mostra as duas).
+    const paraMarcar = existentes ? existentes.filter((p) => !ehExclusivoSoSga(p)) : [];
+    if (paraMarcar.length) {   // já está na base: marca esse envolvido como negado, não duplica
+      const motivo = trim(g("MOTIVO NEGADO", "CLASSIFICACAO"));
+      for (const p of paraMarcar) {
         p.statusSga = "NEGADO"; p._negado = true; p._concluido = false;
+        if (!trim(p.classif) && motivo) p.classif = motivo;   // traz o motivo da negativa (col Z do SGA)
         if (p.setor === "REGULADORES") p.statusRegulacao = "Negado";
       }
       continue;
@@ -455,7 +499,7 @@ export function incorporarStatusSga(processos, tabela) {
       diasAberto: null, _somenteSGA: true, _negadoSga: true, _negado: true, _concluido: false,
     };
     processos.push(p);
-    porChave.set(chave, [p]);
+    if (existentes) existentes.push(p); else porChave.set(chave, [p]);   // mantém o exclusivo ao lado do negado
   }
   return processos;
 }
@@ -674,6 +718,14 @@ export async function carregarTudo(cfg) {
     // SIGA = NEGADO na INTEGRAÇÃO viraria negado, e a classificação só-SGA mudaria).
     const aplicarInteg = (p, linha, recomputaSinais) => {
       const pega = (...nomes) => trim(getInt(linha, ...nomes));
+      if (!recomputaSinais) {
+        // só-SGA (negado/exclusivo): o processo EXISTE na INTEGRAÇÃO (col A "Numero"), só não tem
+        // tarefa aberta no SIGA. Mostra o protocolo SIGA e tira o rótulo "Somente SGA" (Origem passa
+        // a indicar INTEGRAÇÃO). Não vira "ativo": _somenteSGA/flags continuam como estão.
+        const numero = pega("Numero", "PROTOCOLO SIGA");
+        if (numero) p.protocoloSiga = numero;
+        p._naIntegracao = true;
+      }
       const status = pega("STATUS SIGA", "Situação Evento", "SITUACAO EVENTO");
       if (status) {
         p.statusSiga = status;

@@ -224,6 +224,25 @@ test('negados do SGA entram por envolvido (associado e terceiro = 2 processos), 
   }
 });
 
+test('mesmo envolvido com NEGADO e EXCLUIR vira 2 processos separados (não funde)', () => {
+  const processos = [];
+  const cab = ['PROTOCOLO', 'TIPO EVENTO', 'MOTIVO EVENTO', 'NOME ASSOCIADO', 'NOME TERCEIRO', 'PLACA', 'PLACA TERCEIRO',
+    'ASSOCIADO CIDADE', 'ASSOCIADO ESTADO', 'SITUACAO EVENTO', 'MOTIVO NEGADO', 'DATA COMUNICADO EVENTO'];
+  const linhas = [cab,
+    ['P5', 'TERCEIRO', 'COLISÃO', 'Assoc', 'Nina', 'AAA1111', 'BBB2222', 'SÃO PAULO', 'SP', 'EXCLUIR', '', '01/06/2026'],
+    ['P5', 'TERCEIRO', 'COLISÃO', 'Assoc', 'Nina', 'AAA1111', 'BBB2222', 'SÃO PAULO', 'SP', 'NEGADO', 'SEM COBERTURA', '01/06/2026']];
+  incorporarStatusSga(processos, linhas);
+  const daNina = processos.filter((p) => p.nome === 'Nina');
+  assert.equal(daNina.length, 2, 'EXCLUIR e NEGADO não se fundem: 2 linhas');
+  const excl = daNina.find((p) => p.statusSga === 'EXCLUIR');
+  const neg = daNina.find((p) => p.statusSga === 'NEGADO');
+  assert.ok(excl && excl.setor === 'SEM SETOR SIGA');
+  assert.ok(neg && neg.setor === 'ANALISTAS');
+  assert.equal(neg.classif, 'SEM COBERTURA');   // o negado traz o motivo
+  assert.equal(neg._negadoSga, true);
+  assert.equal(excl.classif, '');               // o exclusivo não vira negado nem herda o motivo
+});
+
 test('cruzamento preserva tarefa, consultores e cadastro completo de oficinas', async () => {
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const saJson = { client_email: 'teste@example.invalid', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };

@@ -49,7 +49,7 @@
         { rot: "MÊS REF SIGA", key: "mesRefSiga", classe: "fixo" },
         { rot: "OFICINA SGA", key: "oficinaSga" },
         { rot: "Regulador", key: "regulador" },
-        { rot: "VOLUNTARIO", key: "voluntario" },
+        { rot: "Consultor comercial", key: "voluntario" },
         { rot: "COOPERATIVA", key: "cooperativa", classe: "fixo" },
         { rot: "PARTICIPAÇÃO", key: "participacao", classe: "num", tipo: "moeda" },
         { rot: "REGULADOR ANALISTA", key: "reguladorAnalista" },
@@ -99,7 +99,9 @@
         { rot: "Participação", key: "participacao", classe: "num", tipo: "moeda" },
         { rot: "Data do comunicado", key: "dataComunicado", classe: "fixo", tipo: "data" },
         { rot: "Classif. negativa", key: "classif" },
-        COL_DIAS, COL_SIGA, COL_SGA,
+        COL_DIAS,
+        { rot: "Dias em atraso", key: "diasAtrasoSiga", classe: "num" },   // col O do SIGA: atraso da tarefa vinculada
+        COL_SIGA, COL_SGA,
       ],
     },
 
