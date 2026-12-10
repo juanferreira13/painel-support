@@ -1,8 +1,26 @@
 # Painel do Sinistro · Grupo Support
 
+## Base dos processos: aba INTEGRAÇÃO
+
+Os processos do painel vêm da aba **INTEGRAÇÃO** da GERENCIAL, e não mais da aba SIGA. Entra quem tem processo
+aberto no SIGA: coluna **TAREFA SIGA** preenchida. As relações são as mesmas das fórmulas da aba SIGA:
+- PROTOCOLO SGA e STATUS SIGA saem da própria linha (colunas T e F).
+- Os dados do SGA são buscados por PROTOCOLO | Cobertura | Proprietário.
+- SETOR e POR TAREFA vêm da aba TAREFAS (ver `linhasSigaDaIntegracao` em `api/_core.js`).
+
+Os processos "Somente SGA" se ligam à INTEGRAÇÃO pela mesma chave do Integrador: protocolo + cobertura + nome.
+
+As colunas **EVENTO SIGA** (AC) e **VEÍCULO SIGA** (AD) da INTEGRAÇÃO trazem da aba SIGA o evento detalhado e o
+veículo. São ARRAYFORMULA na linha 2, então não digite nada abaixo delas. Sem essas colunas, o evento é a Origem
+e o veículo é o modelo do SGA (só associado). O Responsável do SIGA não é usado: o analista (filtro **Analista**,
+cartões e CSV) é o **ANALISTA RESPONSAVEL** do SGA. Se a INTEGRAÇÃO não tiver a coluna TAREFA SIGA, o painel volta
+a ler a aba SIGA.
+
 ## Atualização de dados e transcrições
 
-O integrador atualizado registra em `_ATUALIZACAO_INTEGRADOR` o horário do relatório SGA aplicado ao gerencial. Antes da primeira execução com a versão nova, o painel mostra “Não informado”.
+O "Atualizado em" do topo é o horário em que o painel leu o Google Sheets pela última vez. Os dashboards consultam
+de novo a cada 30 segundos, e a API guarda os dados em cache por 30 segundos. O integrador continua registrando em
+`_ATUALIZACAO_INTEGRADOR` o horário do relatório SGA aplicado ao gerencial.
 
 A área Transcrições usa o login individual já existente do painel. Cada usuário consulta apenas seus registros; os logins listados em `TRANSCRICOES_ADMIN_USERS` consultam todos. `larissa` e `support` foram indicados como administradores; inclua outros somente quando identificados.
 

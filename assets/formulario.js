@@ -21,6 +21,11 @@
     GS.DB.carregar(chave).then((dados) => {
       const PROCS = dados.processos;
       const porProt = new Map(PROCS.map((p) => [p.protocoloSiga, p]));
+      // pessoa do setor no cartão e no CSV (o Responsável do SIGA não é mais usado):
+      // analistas = analista responsável do SGA; reguladores = orçamentista; consultores = consultor técnico
+      const ROT_PESSOA = cfg.pessoaCampo === "analista" ? "Analista SGA" : (cfg.rotuloPessoa || "");
+      const pessoaDoSetor = (p) => (cfg.pessoaCampo ? String(p[cfg.pessoaCampo] || "") : "");
+      const pessoaNoCsv = !!ROT_PESSOA && !cfg.campos.some((c) => c.id === cfg.pessoaCampo);
 
       // estado de edição (rascunho) e nome de quem preenche
       const CHAVE_RASC = "gs-sinistro:rascunho:" + chave;
@@ -213,7 +218,8 @@
         const assoc = el("div", { class: "assoc" });
         assoc.append(el("b", null, p.nome || "(sem nome)"), el("span", { class: "sec" }, [p.placaSiga, p.cobertura].filter(Boolean).join(" · ")));
         const siga = el("div", { class: "siga" });
-        siga.append(el("span", null, p.cidade ? p.cidade + "/" + p.uf : "—"), el("span", { class: "sec" }, "Responsável no SIGA: " + (p.responsavel || "—")));
+        siga.append(el("span", null, p.cidade ? p.cidade + "/" + p.uf : "—"));
+        if (ROT_PESSOA) siga.append(el("span", { class: "sec" }, ROT_PESSOA + ": " + (pessoaDoSetor(p) || "—")));
         const dias = el("div", { class: "dias" });
         dias.append(el("b", null, p.diasAberto == null ? "–" : nf.format(p.diasAberto)), el("span", { class: "sec" }, p.diasAberto === 1 ? "dia em aberto" : "dias em aberto"));
         const st = el("div", { class: "st" });
@@ -305,8 +311,8 @@
         document.body.append(a); a.click(); a.remove();
       }
       exportar.addEventListener("click", () => {
-        const cab = ["Protocolo SIGA", "Protocolo SGA", "Nome", "Placa", "Cidade", "UF", "Responsável SIGA", "Dias", "Status SIGA", "Status SGA", ...cfg.campos.map((c) => c.rot), "Estado"];
-        const linhas = (estado.ordenadas || filtrados()).map((p) => [p.protocoloSiga, p.protocoloSga, p.nome, p.placaSiga, p.cidade, p.uf, p.responsavel, p.diasAberto, p.statusSiga, p.statusSga,
+        const cab = ["Protocolo SIGA", "Protocolo SGA", "Nome", "Placa", "Cidade", "UF", ...(pessoaNoCsv ? [ROT_PESSOA] : []), "Dias", "Status SIGA", "Status SGA", ...cfg.campos.map((c) => c.rot), "Estado"];
+        const linhas = (estado.ordenadas || filtrados()).map((p) => [p.protocoloSiga, p.protocoloSga, p.nome, p.placaSiga, p.cidade, p.uf, ...(pessoaNoCsv ? [pessoaDoSetor(p)] : []), p.diasAberto, p.statusSiga, p.statusSga,
           ...cfg.campos.map((c) => { const v = valorAtual(p, c.id); return c.tipo === "date" ? dataBr(v) : v; }), PEND[estadoProcesso(p)].rotulo]);
         GS.exportarCsv(`preenchimento-${chave}.csv`, cab, linhas);
       });

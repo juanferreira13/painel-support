@@ -70,13 +70,13 @@
       ledeForm: "Informe a situação, a próxima ação e o prazo de cada processo. O que você muda fica marcado como não salvo até enviar.",
       pessoas: "analistas",
       modelo: "pendencia",      // PREENCHER / ATRASADO / EM DIA / CONCLUÍDO
-      pessoaCampo: "analista",  // coluna de pessoa (vazio = responsável no SIGA)
+      pessoaCampo: "analista",  // analista = ANALISTA RESPONSAVEL do SGA (vazio = "(sem analista)")
       dataCampo: "dataComunicado",   // filtro de período dos analistas = DATA COMUNICADO EVENTO
       semPorStatus: true,   // não mostra "Por status (SGA)" — a matriz SIGA×SGA já cobre
       porTarefa: true,      // troca o gráfico "Por cidade" por "Por tarefa"
       // campos editáveis (preenchimento) — refletem PARTICIPAÇÃO, OBSERVAÇÃO + acompanhamento
       campos: [
-        { id: "analista", rot: "Analista", tipo: "select", fonte: "analistas", vazio: "Responsável no SIGA" },
+        { id: "analista", rot: "Analista", tipo: "select", fonte: "analistas", vazio: "Sem analista no SGA" },
         { id: "situacao", rot: "Situação", tipo: "select", fonte: "situacoes", vazio: "Escolha a situação" },
         { id: "proxima", rot: "Próxima ação", tipo: "text", ph: "O que falta fazer" },
         { id: "prazo", rot: "Prazo", tipo: "date" },

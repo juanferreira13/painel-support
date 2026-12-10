@@ -58,7 +58,11 @@ export default async function handler(req, res) {
     if (!cache.dados || agora - cache.t > TTL) {
       cache = { t: agora, dados: await carregarTudo({ saJson, sheetSinistro, sheetReguladores, sheetConsultores }), erro: null };
     }
-    const { processos, listas, gerado, analises, vistorias } = cache.dados;
+    const { processos, listas, analises, vistorias } = cache.dados;
+    // "Atualizado em" do topo = quando o painel leu o Sheets pela última vez (não a data de um registro).
+    // A página consulta de novo a cada 30s e o cache daqui dura 30s, então acompanha a atualização real.
+    const lidoEm = new Date(cache.t);
+    const gerado = { iso: lidoEm.toISOString(), br: lidoEm.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }) };
     const saida = processos.filter(vePermitido);
     const veReguladores = permitidos.includes('reguladores');
     return json(res, 200, { chave: permitidos[0], papel, permitidos, processos: saida, gerado, listas, fonte: FONTE,

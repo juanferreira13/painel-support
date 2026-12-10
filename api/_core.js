@@ -128,6 +128,9 @@ function diasEntreIso(aIso, bIso) {
   return Math.round((b - a) / 864e5);
 }
 const hojeIso = () => new Date().toISOString().slice(0, 10);
+// dia de hoje no Brasil: "Dias em aberto" é contado em dias do calendário de São Paulo (como o relatório do SIGA),
+// sem virar o dia às 21h, quando o UTC já está no dia seguinte
+const hojeSaoPaulo = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 
 /* índice de cabeçalho: nome normalizado -> coluna. getter por lista de nomes (primeiro que casar). */
 export function indexador(cabecalho) {
@@ -156,7 +159,7 @@ function sinais(statusSiga, statusSga) {
 export function mapProcessoSiga(get) {
   const abertura = paraIso(get("Data abertura", "Data abertura SIGA"));
   let diasAberto = paraNumero(get("Dias em aberto"));
-  if (!diasAberto && abertura) diasAberto = Math.max(0, diasEntreIso(abertura, hojeIso()) || 0);
+  if (!diasAberto && abertura) diasAberto = Math.max(0, diasEntreIso(abertura, hojeSaoPaulo()) || 0);
   const statusSiga = trim(get("STATUS SIGA"));
   const statusSga = trim(get("STATUS SGA"));
   const { negado, concluido, statusRegulacao } = sinais(statusSiga, statusSga);
@@ -215,6 +218,131 @@ export function mapProcessoSiga(get) {
     atualizadoEm: "", atualizadoPor: "",
     _negado: negado, _concluido: concluido,
   };
+}
+
+/* ----------------------------------------------------------- INTEGRAÇÃO como base dos processos */
+// A aba INTEGRAÇÃO (gravada pelo Integrador: 1 linha por envolvido de cada evento do SIGA) é a base do painel,
+// no lugar da aba SIGA. As relações são as MESMAS das fórmulas da aba SIGA:
+//   · PROTOCOLO SGA = INTEGRAÇÃO!T e STATUS SIGA = INTEGRAÇÃO!F        (aba SIGA: AF e AG, pelo Numero)
+//   · colunas do SGA = 1ª linha do SGA cujo PROTOCOLO | TIPO EVENTO | NOME (terceiro, senão associado)
+//     é igual a PROTOCOLO | Cobertura | Proprietário                    (aba SIGA: X..AU, por AF | G | I)
+//   · SETOR e POR TAREFA = aba TAREFAS pela tarefa                       (aba SIGA: AJ e AV)
+//     tarefa vazia = "SEM TAREFA"; tarefa fora da lista = "SETOR DESCONHECIDO"
+// Entra no painel quem tem processo aberto na aba SIGA: TAREFA SIGA (col X) preenchida, ou EVENTO SIGA /
+// VEÍCULO SIGA (cols AC:AD) preenchidas (processo com a tarefa em branco no SIGA). Essas duas trazem da aba
+// SIGA o evento detalhado e o veículo; sem elas, o evento é a Origem da INTEGRAÇÃO (COLISÃO, VIDROS...) e o
+// veículo é o modelo do SGA (só associado). O Responsável do SIGA não é usado: o analista vem do SGA.
+const TAREFA_INTEGRACAO = "TAREFA SIGA";
+const OPCIONAIS_INTEGRACAO = {
+  evento: ["EVENTO SIGA", "Evento"],
+  veiculo: ["VEÍCULO SIGA", "VEICULO SIGA", "Veículo", "Veiculo"],
+};
+// Mesmos títulos da aba SIGA: as linhas montadas aqui passam por mapProcessoSiga sem nenhuma mudança.
+const CAB_SIGA_INTEGRACAO = [
+  "PROTOCOLO SIGA", "Data abertura", "Cobertura", "Evento", "Nome", "Veículo", "Placa SIGA", "Tarefa",
+  "Dias em atraso", "Responsável", "Oficina", "Data entrada oficina", "Data início reparo",
+  "ANALISTA", "DATA COMUNICADO EVENTO", "DIAS UTEIS COMUNICADO", "DATA AUTORIZADO", "DIAS UTEIS AUTORIZADO",
+  "PLACA SGA", "ESTADO", "STATUS SGA", "PROTOCOLO SGA", "STATUS SIGA", "CLASSIFICAÇÃO NEGATIVA", "MÊS REF SIGA",
+  "SETOR", "OFICINA SGA", "CNPJ", "Regulador", "VOLUNTARIO", "COOPERATIVA", "PARTICIPAÇÃO", "CIDADE",
+  "DATA EVENTO", "CONSULTOR TECNICO", "POR TAREFA", "CAMPO ADICIONAL",
+];
+
+/** A INTEGRAÇÃO já traz a tarefa do SIGA (coluna TAREFA SIGA)? Sem ela o painel continua na aba SIGA. */
+export function integracaoTemTarefa(integracao) {
+  return acharCol((integracao && integracao[0]) || [], [TAREFA_INTEGRACAO]) >= 0;
+}
+
+// Título "espremido" (sem acento, só A-Z0-9): casa os títulos com letras espaçadas do SGA ("D A T A  D A ...").
+const espremer = (v) => norm(v).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Z0-9]/g, "");
+function indexadorEspremido(cabecalho) {
+  const idx = new Map();
+  cabecalho.forEach((h, i) => { const k = espremer(h); if (k && !idx.has(k)) idx.set(k, i); });
+  return (linha, ...nomes) => {
+    for (const n of nomes) {
+      const i = idx.get(espremer(n));
+      if (i != null && linha[i] != null && String(linha[i]).trim() !== "") return linha[i];
+    }
+    return "";
+  };
+}
+// Dias úteis como o NETWORKDAYS do Google: seg a sex, contando o 1º e o último dia; negativo se o início vier depois.
+function diasUteis(inicioIso, fimIso) {
+  if (!inicioIso || !fimIso) return "";
+  const utc = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
+  let a = utc(inicioIso), b = utc(fimIso), sinal = 1;
+  if (a > b) { [a, b] = [b, a]; sinal = -1; }
+  const dias = Math.round((b - a) / 864e5) + 1;
+  let n = Math.floor(dias / 7) * 5;
+  const semana = new Date(a).getUTCDay();
+  for (let i = 0; i < dias % 7; i++) { const d = (semana + i) % 7; if (d !== 0 && d !== 6) n++; }
+  return String(sinal * n);
+}
+
+/** Monta, a partir da INTEGRAÇÃO + SGA + TAREFAS, as linhas que a aba SIGA entregava ao painel ([cabeçalho, ...linhas]). */
+export function linhasSigaDaIntegracao(integracao, sga, tarefas) {
+  const cabI = (integracao && integracao[0]) || [];
+  const gi = indexador(cabI);
+  const opcional = {};
+  for (const [campo, nomes] of Object.entries(OPCIONAIS_INTEGRACAO)) opcional[campo] = acharCol(cabI, nomes) >= 0 ? nomes : null;
+
+  // SGA: 1ª linha por PROTOCOLO | TIPO EVENTO | NOME (o XLOOKUP da aba SIGA também pega a primeira)
+  const gs = indexadorEspremido((sga && sga[0]) || []);
+  const sgaPorChave = new Map();
+  for (const linha of (sga || []).slice(1)) {
+    const g = (...n) => gs(linha, ...n);
+    const k = [g("PROTOCOLO"), g("TIPO EVENTO"), g("NOME TERCEIRO") || g("NOME ASSOCIADO")].map(norm).join("|");
+    if (!sgaPorChave.has(k)) sgaPorChave.set(k, linha);
+  }
+
+  // TAREFAS: A = tarefa, B = SETOR, C = POR TAREFA (por posição, como o PROCV da aba SIGA)
+  const daTarefa = new Map();
+  for (const linha of (tarefas || []).slice(1)) {
+    const t = norm(linha[0]);
+    if (t && !daTarefa.has(t)) daTarefa.set(t, [trim(linha[1]), trim(linha[2])]);
+  }
+
+  const hoje = hojeIso();   // mesmo "hoje" do TODAY() da planilha, que está no fuso GMT
+  const vistos = new Set();
+  const linhas = [];
+  for (const linha of (integracao || []).slice(1)) {
+    const g = (...n) => trim(gi(linha, ...n));
+    const numero = g("Numero", "Número", "PROTOCOLO SIGA");
+    if (!numero || vistos.has(norm(numero))) continue;
+    const tarefa = g(TAREFA_INTEGRACAO);
+    const evento = opcional.evento ? g(...opcional.evento) : "";
+    const veiculo = opcional.veiculo ? g(...opcional.veiculo) : "";
+    if (!tarefa && !evento && !veiculo) continue;   // sem processo aberto na aba SIGA
+    vistos.add(norm(numero));
+
+    const protocoloSga = g("PROTOCOLO") || (g("Integração", "Integracao").match(/\d+/) || [""])[0];
+    const cobertura = g("Cobertura");
+    const nome = g("Proprietário", "Proprietario");
+    const s = protocoloSga ? sgaPorChave.get([protocoloSga, cobertura, nome].map(norm).join("|")) : null;
+    const gS = (...n) => (s ? trim(gs(s, ...n)) : "");
+
+    const abertura = paraIso(g("Abertura", "Data abertura"));
+    const comunicado = gS("DATA COMUNICADO EVENTO");
+    const autorizado = gS("DATA DA AUTORIZACAO", "DATA AUTORIZACAO");
+    const [setor, porTarefa] = !tarefa ? ["SEM TAREFA", "SEM TAREFA"]
+      : (daTarefa.get(norm(tarefa)) || ["SETOR DESCONHECIDO", "SETOR DESCONHECIDO"]);
+    linhas.push([
+      numero, g("Abertura", "Data abertura"), cobertura, evento || g("Origem"), nome,
+      // sem VEÍCULO SIGA: modelo do SGA só para o associado (no SGA o modelo é sempre o veículo do associado;
+      // para terceiro ele seria o carro de outra pessoa, então fica em branco)
+      veiculo || (norm(cobertura) === "ASSOCIADO" ? gS("MODELO VEICULO") : ""), g("Placa"), tarefa,
+      g("Dias em atraso"), "", g("Oficina"), g("Entrada Oficina", "Data entrada oficina"),
+      g("Data início reparo", "Data inicio reparo"),
+      gS("ANALISTA RESPONSAVEL"), comunicado, diasUteis(paraIso(comunicado), hoje),
+      autorizado, diasUteis(paraIso(autorizado), hoje),
+      gS("PLACA TERCEIRO") || gS("PLACA"), gS("ASSOCIADO ESTADO"), gS("STATUS SGA", "SITUACAO EVENTO"),
+      protocoloSga, g("STATUS SIGA", "Situação Evento", "Situacao Evento"),
+      gS("MOTIVO NEGADO", "CLASSIFICACAO"), abertura ? `${abertura.slice(5, 7)}/${abertura.slice(0, 4)}` : "",
+      setor, gS("NOME FANTASIA OFICINA", "NOME FANTASIA FORNECEDOR", "NOME FORNECEDOR", "OFICINAS"), gS("CNPJ"),
+      gS("VISTORIADOR"), gS("VOLUNTARIO"), gS("COOPERATIVA"), gS("PARTICIPACAO"), gS("ASSOCIADO CIDADE"),
+      gS("DATA EVENTO"), gS("CONSULTOR TECNICO", "CONTATO"), porTarefa, gS("CAMPO ADICIONAL EVENTO"),
+    ]);
+  }
+  return [CAB_SIGA_INTEGRACAO, ...linhas];
 }
 
 const STATUS_APENAS_SGA = new Set(["EXCLUIR", "ONLINE", "NOTIFICADO"]);
@@ -347,8 +475,7 @@ export async function carregarTudo(cfg) {
   const token = await obterToken(saJson);
 
   // Lê as abas necessárias EM PARALELO (corta a latência e evita timeout da função na Vercel).
-  const [siga, baseAna, baseVis, reg, ofiAba, sga, atualizacao, consultores, integracao] = await Promise.all([
-    lerAba(token, sheetSinistro, "SIGA"),
+  const [baseAna, baseVis, reg, ofiAba, sga, atualizacao, consultores, integracao, tarefas] = await Promise.all([
     lerAba(token, sheetSinistro, "BASE REGULADOR ANALISTA").catch(() => []),
     lerAba(token, sheetSinistro, "BASE VISTORIA INICIAL").catch(() => []),
     sheetReguladores ? lerAba(token, sheetReguladores, "REGULADORES").catch(() => []) : Promise.resolve([]),
@@ -356,10 +483,17 @@ export async function carregarTudo(cfg) {
     lerAba(token, sheetSinistro, "SGA!A:AF"),
     lerAba(token, sheetSinistro, "_ATUALIZACAO_INTEGRADOR!A1:B2").catch(() => []),
     sheetConsultores ? lerAba(token, sheetConsultores, "CONSULTORES TEC.") : Promise.resolve([]),
-    lerAba(token, sheetSinistro, "INTEGRAÇÃO!A:Z").catch(() => []),
+    lerAba(token, sheetSinistro, "INTEGRAÇÃO!A:AF").catch(() => []),
+    lerAba(token, sheetSinistro, "TAREFAS!A:C").catch(() => []),
   ]);
 
-  // Gerencial / analistas / consultores: aba SIGA (todos os sinistros)
+  // Gerencial / analistas / consultores: base = aba INTEGRAÇÃO (processos com tarefa aberta no SIGA), com as
+  // mesmas relações da aba SIGA (ver linhasSigaDaIntegracao). Se a INTEGRAÇÃO não tiver a coluna TAREFA SIGA
+  // ou a aba TAREFAS não vier, lê a aba SIGA, como antes.
+  const baseProcessos = integracaoTemTarefa(integracao) && tarefas.length > 1 ? "INTEGRAÇÃO" : "SIGA";
+  const siga = baseProcessos === "INTEGRAÇÃO"
+    ? linhasSigaDaIntegracao(integracao, sga, tarefas)
+    : await lerAba(token, sheetSinistro, "SIGA");
   const getSiga = indexador(siga[0] || []);
   // orçamentista do regulador = coluna AM do SIGA (índice 38). Guardado por protocolo
   // para preencher os processos dos reguladores (col AM do SIGA ou col T do SGA).
@@ -519,14 +653,21 @@ export async function carregarTudo(cfg) {
   {
     const getInt = indexador(integracao[0] || []);
     const rowInteg = new Map();        // protocolo SIGA (col A "Numero") -> linha  (processos ativos)
-    const rowIntegTCob = new Map();    // protocolo SGA (col T "PROTOCOLO") + cobertura -> linha  (p/ os só-SGA)
+    // p/ os só-SGA: protocolo SGA (col T "PROTOCOLO") + cobertura + Proprietário -> linha, a mesma chave do
+    // Integrador (PROTOCOLO|NOME). Só protocolo + cobertura não basta: um protocolo pode ter 2+ terceiros, e a
+    // 1ª linha seria de OUTRA pessoa (ex.: terceiro negado recebendo o status SIGA de outro terceiro).
+    const rowIntegChave = new Map();
+    const rowIntegTCob = new Map();    // protocolo + cobertura -> linha; null quando há mais de um envolvido
     for (const linha of integracao.slice(1)) {
       const prot = norm(getInt(linha, "Numero", "PROTOCOLO SIGA"));
       if (prot && !rowInteg.has(prot)) rowInteg.set(prot, linha);
-      // A INTEGRAÇÃO tem 1 linha por envolvido; a col T "PROTOCOLO" traz o protocolo no formato SGA
-      // e a Cobertura separa associado/terceiro — é como achamos o dado de um processo só-SGA.
       const protSga = norm(getInt(linha, "PROTOCOLO"));
-      if (protSga) { const k = protSga + "|" + norm(tipoEvento(getInt(linha, "Cobertura"))); if (!rowIntegTCob.has(k)) rowIntegTCob.set(k, linha); }
+      if (protSga) {
+        const k = protSga + "|" + norm(tipoEvento(getInt(linha, "Cobertura")));
+        const kNome = k + "|" + norm(getInt(linha, "Proprietário", "Proprietario"));
+        if (!rowIntegChave.has(kNome)) rowIntegChave.set(kNome, linha);
+        rowIntegTCob.set(k, rowIntegTCob.has(k) ? null : linha);
+      }
     }
     // Preenche os campos que a INTEGRAÇÃO carrega. recomputaSinais só nos ATIVOS (lado SIGA):
     // nos só-SGA é só exibição — não recalcula negado/concluído (senão um exclusivo com STATUS
@@ -554,8 +695,9 @@ export async function carregarTudo(cfg) {
       if (p.protocoloSiga) {                                 // ativo: casa pelo protocolo SIGA (col A)
         const linha = rowInteg.get(norm(p.protocoloSiga));
         if (linha) aplicarInteg(p, linha, true);
-      } else if (p.protocoloSga) {                           // só-SGA (negado/exclusivo): casa por col T + cobertura
-        const linha = rowIntegTCob.get(norm(p.protocoloSga) + "|" + norm(p.cobertura));
+      } else if (p.protocoloSga) {                           // só-SGA (negado/exclusivo): col T + cobertura + nome
+        const k = norm(p.protocoloSga) + "|" + norm(p.cobertura);
+        const linha = rowIntegChave.get(k + "|" + norm(p.nome)) || rowIntegTCob.get(k);
         if (linha) aplicarInteg(p, linha, false);            // só exibição: não mexe nas flags
       }
     }
@@ -666,7 +808,7 @@ export async function carregarTudo(cfg) {
   const gerado = dataRegistro && !Number.isNaN(dataRegistro.valueOf())
     ? { iso: dataRegistro.toISOString(), br: dataRegistro.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) }
     : { iso: '', br: 'Não informado' };
-  return { processos, listas, gerado, analises: analisesSga.length ? analisesSga : analises, vistorias };
+  return { processos, listas, gerado, analises: analisesSga.length ? analisesSga : analises, vistorias, baseProcessos };
 }
 
 /* ----------------------------------------------------------- gravação (Fase 2): Data da Vistoria Inicial */

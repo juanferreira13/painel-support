@@ -1,0 +1,153 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { carregarTudo } from '../api/_core.js';
+
+// Planilha falsa: cada aba pedida ao Sheets devolve a tabela daqui; guarda quais abas foram lidas.
+async function carregar(abas) {
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const saJson = { client_email: 'teste@example.invalid', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+  const lidas = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('oauth2.googleapis.com')) return { json: async () => ({ access_token: 'teste' }) };
+    const aba = decodeURIComponent(String(url).split('/values/')[1].split('?')[0]);
+    lidas.push(aba);
+    return { json: async () => ({ values: abas[aba] || [] }) };
+  };
+  try { return { r: await carregarTudo({ saJson, sheetSinistro: 'gerencial', sheetReguladores: '' }), lidas }; }
+  finally { globalThis.fetch = original; }
+}
+
+const CAB_INTEG = ['Numero', 'Integração', 'Origem', 'Regional', 'Cooperativa', 'STATUS SIGA', 'Proprietário', 'Estado',
+  'Tipo Veic.', 'Cobertura', 'Placa', 'Chassi', 'Cadastro', 'Abertura', 'Entrada Oficina', 'Liberação', 'Regulador',
+  'Duração', 'Oficina', 'PROTOCOLO', 'PLACA 2', 'COMPETENCIA', 'CHAVE', 'TAREFA SIGA', 'Dias em atraso', 'Data início reparo'];
+const integ = (numero, status, nome, cobertura, placa, protocolo, tarefa, extra = []) =>
+  [numero, protocolo + placa.replace('-', ''), 'COLISÃO', '', '', status, nome, '', 'AUTOMOVEL', cobertura, placa, '', '',
+    '02/10/2025', '', '', '', '', 'Oficina X', protocolo, placa.replace('-', ''), '', '', tarefa, tarefa ? '3' : '', '', ...extra];
+const CAB_SGA = ['PROTOCOLO', 'TIPO EVENTO', 'MOTIVO EVENTO', 'NOME ASSOCIADO', 'PLACA', 'ASSOCIADO CIDADE', 'ASSOCIADO ESTADO',
+  'NOME TERCEIRO', 'PLACA TERCEIRO', 'ANALISTA RESPONSAVEL', 'DATA COMUNICADO EVENTO', 'D A T A  D A  A U T O R I Z A C A O',
+  'STATUS SGA', 'VISTORIADOR', 'NOME FANTASIA OFICINA', 'CNPJ', 'MOTIVO NEGADO', 'CAMPO ADICIONAL EVENTO', 'MODELO VEICULO'];
+const sga = (tipo, terceiro, placaTerceiro, status, motivo = 'NÃO INFORMADO') =>
+  ['100', tipo, 'COLISÃO', 'Ana', 'AAA1111', 'Brasília', 'DF', terceiro, placaTerceiro, 'Analista 1', '01/10/2025',
+    tipo === 'ASSOCIADO' ? '05/10/2025' : '00/00/0000', status, 'Vistoriador 1', 'Oficina SGA', '12345678000199', motivo,
+    '(ASSOCIADO)', 'GOL 1.0 FLEX'];
+const TAREFAS = [['TAREFAS', 'SETOR', 'POR TAREFA'], ['Análise do Processo', 'ANALISTAS', 'ANALISTAS']];
+
+test('INTEGRAÇÃO é a base: mesmas relações da aba SIGA (SGA por protocolo|cobertura|nome, setor pela TAREFAS)', async () => {
+  const { r, lidas } = await carregar({
+    'INTEGRAÇÃO!A:AF': [CAB_INTEG,
+      integ('2025-1', 'FINALIZADO', 'Ana', 'Associado', 'AAA-1111', '100', 'Análise do Processo'),
+      integ('2025-9', 'EM ANDAMENTO', 'Davi', 'Associado', 'DDD-4444', '200', 'Tarefa nova'),
+      integ('2025-8', 'FINALIZADO', 'Eva', 'Associado', 'EEE-5555', '300', '')],
+    'SGA!A:AF': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO')],
+    'TAREFAS!A:C': TAREFAS,
+  });
+  assert.equal(r.baseProcessos, 'INTEGRAÇÃO');
+  assert.ok(!lidas.includes('SIGA'), 'não deve ler a aba SIGA');
+  assert.deepEqual(r.processos.map((p) => p.protocoloSiga).sort(), ['2025-1', '2025-9']);   // sem tarefa = fora
+  const ana = r.processos.find((p) => p.protocoloSiga === '2025-1');
+  assert.equal(ana.setor, 'ANALISTAS');
+  assert.equal(ana.porTarefa, 'ANALISTAS');
+  assert.equal(ana.tarefa, 'Análise do Processo');
+  assert.equal(ana.protocoloSga, '100');
+  assert.equal(ana.statusSiga, 'FINALIZADO');
+  assert.equal(ana.statusSga, 'AUTORIZADO');
+  assert.equal(ana.analista, 'Analista 1');
+  assert.equal(ana.regulador, 'Vistoriador 1');
+  assert.equal(ana.oficinaSga, 'Oficina SGA');
+  assert.equal(ana.campoAdicional, '(ASSOCIADO)');
+  assert.equal(ana.cidade, 'Brasília');
+  assert.equal(ana.uf, 'DF');
+  assert.equal(ana.placaSiga, 'AAA-1111');
+  assert.equal(ana.placaSga, 'AAA1111');
+  assert.equal(ana.dataComunicado, '2025-10-01');
+  assert.equal(ana.dataAutorizado, '2025-10-05');
+  assert.equal(ana.mesRefSiga, '10/2025');
+  assert.equal(ana.diasAtraso, 3);
+  assert.equal(ana.evento, 'COLISÃO');        // sem EVENTO SIGA: Origem da INTEGRAÇÃO
+  assert.equal(ana.veiculo, 'GOL 1.0 FLEX');  // sem VEÍCULO SIGA: modelo do SGA
+  assert.equal(r.processos.find((p) => p.protocoloSiga === '2025-9').setor, 'SETOR DESCONHECIDO');
+});
+
+test('Somente SGA liga à linha da própria pessoa na INTEGRAÇÃO, mesmo com 2 terceiros no protocolo', async () => {
+  const { r } = await carregar({
+    'INTEGRAÇÃO!A:AF': [CAB_INTEG,
+      integ('2025-1', 'FINALIZADO', 'Ana', 'Associado', 'AAA-1111', '100', 'Análise do Processo'),
+      integ('2025-2', 'FINALIZADO', 'Caio', 'Terceiro', 'CCC-3333', '100', ''),   // 1º terceiro do protocolo
+      integ('2025-3', 'NEGADO', 'Bia', 'Terceiro', 'BBB-2222', '100', '')],
+    'SGA!A:AF': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO'), sga('TERCEIRO', 'Caio', 'CCC3333', 'EM ANDAMENTO'),
+      sga('TERCEIRO', 'Bia', 'BBB2222', 'NEGADO', 'CNH IRREGULAR')],
+    'TAREFAS!A:C': TAREFAS,
+  });
+  const bia = r.processos.find((p) => p.nome === 'Bia');
+  assert.ok(bia && bia._somenteSGA);
+  assert.equal(bia.statusSga, 'NEGADO');
+  assert.equal(bia.statusSiga, 'NEGADO');     // antes vinha o FINALIZADO do Caio
+  assert.equal(bia.placaSiga, 'BBB-2222');    // antes vinha a placa do Caio
+  assert.ok(!r.processos.some((p) => p.nome === 'Caio'));
+});
+
+test('sem VEÍCULO SIGA, terceiro não recebe o modelo do SGA (que é o carro do associado)', async () => {
+  const { r } = await carregar({
+    'INTEGRAÇÃO!A:AF': [CAB_INTEG, integ('2025-2', 'EM ANDAMENTO', 'Caio', 'Terceiro', 'CCC-3333', '100', 'Análise do Processo')],
+    'SGA!A:AF': [CAB_SGA, sga('TERCEIRO', 'Caio', 'CCC3333', 'EM ANDAMENTO')],
+    'TAREFAS!A:C': TAREFAS,
+  });
+  const caio = r.processos.find((p) => p.protocoloSiga === '2025-2');
+  assert.equal(caio.veiculo, '');
+  assert.equal(caio.statusSga, 'EM ANDAMENTO');   // o resto do SGA continua vindo pela chave
+});
+
+test('colunas EVENTO / VEÍCULO SIGA completam o processo e trazem quem está sem tarefa; Responsável do SIGA não é usado', async () => {
+  const cab = [...CAB_INTEG, 'EVENTO SIGA', 'VEÍCULO SIGA', 'RESPONSÁVEL SIGA'];
+  const { r } = await carregar({
+    'INTEGRAÇÃO!A:AF': [cab,
+      integ('2025-1', 'FINALIZADO', 'Ana', 'Associado', 'AAA-1111', '100', 'Análise do Processo', ['SINISTRO GRAVE', 'GOL CITY 1.0', 'Maria']),
+      integ('2025-8', 'EM ANDAMENTO', 'Eva', 'Associado', 'EEE-5555', '300', '', ['PERDA TOTAL', '', 'João'])],
+    'SGA!A:AF': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO')],
+    'TAREFAS!A:C': TAREFAS,
+  });
+  const ana = r.processos.find((p) => p.protocoloSiga === '2025-1');
+  assert.equal(ana.evento, 'SINISTRO GRAVE');
+  assert.equal(ana.veiculo, 'GOL CITY 1.0');
+  assert.equal(ana.responsavel, '');
+  assert.equal(ana.analista, 'Analista 1');   // filtro Analista = ANALISTA RESPONSAVEL do SGA
+  const eva = r.processos.find((p) => p.protocoloSiga === '2025-8');
+  assert.equal(eva.setor, 'SEM TAREFA');
+  assert.equal(eva.tarefa, '');
+  assert.equal(eva.evento, 'PERDA TOTAL');
+  assert.equal(eva.responsavel, '');
+});
+
+test('INTEGRAÇÃO sem a coluna TAREFA SIGA: continua lendo a aba SIGA', async () => {
+  const { r, lidas } = await carregar({
+    'INTEGRAÇÃO!A:AF': [CAB_INTEG.filter((c) => c !== 'TAREFA SIGA')],
+    SIGA: [['PROTOCOLO SIGA', 'SETOR', 'Tarefa'], ['2025-7', 'ANALISTAS', 'Análise do Processo']],
+    'TAREFAS!A:C': TAREFAS,
+  });
+  assert.equal(r.baseProcessos, 'SIGA');
+  assert.ok(lidas.includes('SIGA'));
+  assert.deepEqual(r.processos.map((p) => p.protocoloSiga), ['2025-7']);
+});
+
+test('"Atualizado em" do topo é a hora em que o painel leu o Sheets, não a data do último registro', async () => {
+  const { default: handler } = await import('../api/dados.js');
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const env = { ...process.env }, original = globalThis.fetch;
+  Object.assign(process.env, {
+    GOOGLE_SERVICE_ACCOUNT_JSON: JSON.stringify({ client_email: 'teste@example.invalid', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) }),
+    SHEET_SINISTRO: 'gerencial', VIEW_USERS: JSON.stringify({ ana: { senha: 'senha', papel: 'analistas' } }),
+  });
+  const abas = { '_ATUALIZACAO_INTEGRADOR!A1:B2': [['FONTE', 'ATUALIZADO_EM'], ['SGA', '2020-01-01T08:00:00-03:00']] };
+  globalThis.fetch = async (url) => String(url).includes('oauth2.googleapis.com') ? { json: async () => ({ access_token: 'teste' }) } :
+    { json: async () => ({ values: abas[decodeURIComponent(String(url).split('/values/')[1].split('?')[0])] || [] }) };
+  const res = { setHeader() {}, end(v) { this.body = JSON.parse(v); } };
+  const antes = Date.now();
+  try { await handler({ method: 'GET', headers: { authorization: 'Basic ' + Buffer.from('ana:senha').toString('base64') } }, res); }
+  finally { globalThis.fetch = original; process.env = env; }
+  assert.equal(res.statusCode, 200);
+  const lido = Date.parse(res.body.gerado.iso);
+  assert.ok(lido >= antes - 1000 && lido <= Date.now() + 1000, 'deve ser a hora da leitura: ' + res.body.gerado.iso);
+  assert.match(res.body.gerado.br, /^\d{2}\/\d{2}\/\d{4},? \d{2}:\d{2}$/);
+});
