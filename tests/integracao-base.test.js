@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { carregarTudo } from '../api/_core.js';
+import { carregarTudo, ultimoRegistro } from '../api/_core.js';
 
 // Planilha falsa: cada aba pedida ao Sheets devolve a tabela daqui; guarda quais abas foram lidas.
 async function carregar(abas) {
@@ -180,4 +180,18 @@ test('"Atualizado em" do topo é a última modificação da planilha (modifiedTi
   // usa a modificação do Drive, não a célula do integrador (que estava 6 anos atrás)
   assert.equal(Date.parse(res.body.gerado.iso), Date.parse(modificado));
   assert.notEqual(Date.parse(res.body.gerado.iso), Date.parse(emissaoCelula));
+});
+
+test('"Último registro" = data mais recente entre SGA (DATA COMUNICADO EVENTO) e INTEGRAÇÃO (Cadastro), sem datas futuras', async () => {
+  const sgaAba = [['PROTOCOLO', 'DATA COMUNICADO EVENTO', 'DATA EVENTO'],
+    ['1', '09/12/2026', '01/01/2925'], ['2', '11/12/2026', ''], ['3', '25/12/2026', ''], ['4', '00/00/0000', '']];
+  const integAba = [['Numero', 'Cadastro', 'Abertura'], ['2026-1', '10/12/2026', '13/12/2026'], ['2026-2', '', '']];
+  const u = ultimoRegistro(sgaAba, integAba, '2026-12-12');
+  assert.deepEqual(u, { iso: '2026-12-11', br: '11/12/2026', sga: '11/12/2026', integracao: '10/12/2026' });
+  // a INTEGRAÇÃO pode ser a mais recente; sem nenhuma data, "Não informado"
+  assert.equal(ultimoRegistro(sgaAba, [['Cadastro'], ['12/12/2026']], '2026-12-12').br, '12/12/2026');
+  assert.deepEqual(ultimoRegistro([], [], '2026-12-12'), { iso: '', br: 'Não informado', sga: '', integracao: '' });
+  // vem na carga e no /api/dados
+  const { r } = await carregar({ 'SGA!A:AF': sgaAba, 'INTEGRAÇÃO!A:AF': integAba, 'TAREFAS!A:C': TAREFAS });
+  assert.equal(r.ultimoRegistro.integracao, '10/12/2026');
 });

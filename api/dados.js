@@ -58,7 +58,7 @@ export default async function handler(req, res) {
     if (!cache.dados || agora - cache.t > TTL) {
       cache = { t: agora, dados: await carregarTudo({ saJson, sheetSinistro, sheetReguladores, sheetConsultores }), erro: null };
     }
-    const { processos, listas, gerado, analises, vistorias, statusExtra } = cache.dados;
+    const { processos, listas, gerado, ultimoRegistro, analises, vistorias, statusExtra } = cache.dados;
     // "Atualizado em" do topo = última modificação da planilha (modifiedTime do Drive, lido em
     // carregarTudo); se o Drive não respondeu, cai na célula ATUALIZADO_EM de _ATUALIZACAO_INTEGRADOR.
     const saida = processos.filter(vePermitido);
@@ -66,7 +66,7 @@ export default async function handler(req, res) {
     const vePermitidoExtra = (p) => permitidos.some((k) => (p._grupos || []).includes(k));
     const saidaExtra = (statusExtra || []).filter(vePermitidoExtra);
     const veReguladores = permitidos.includes('reguladores');
-    return json(res, 200, { chave: permitidos[0], papel, permitidos, processos: saida, gerado, listas, fonte: FONTE,
+    return json(res, 200, { chave: permitidos[0], papel, permitidos, processos: saida, gerado, ultimoRegistro, listas, fonte: FONTE,
       statusExtra: saidaExtra,
       analises: veReguladores ? analises : [], vistorias: veReguladores ? vistorias : [] });
   } catch (e) {

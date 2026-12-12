@@ -250,6 +250,7 @@
         GS.PERMITIDOS = Array.isArray(j.permitidos) && j.permitidos.length ? j.permitidos : null;
         GS.FONTE = j.fonte || { tipo: "sheets", rotulo: "Dados ao vivo (Sheets)", live: true };
         if (j.gerado) GS.GERADO = j.gerado;
+        GS.ULTIMO_REGISTRO = j.ultimoRegistro || null;   // data do registro mais recente (SGA + INTEGRAÇÃO)
         GS.DB.listas = LIVE.listas;
         if (typeof GS.aoMudarFonte === "function") GS.aoMudarFonte();
       } catch (_) {

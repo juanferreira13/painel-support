@@ -24,6 +24,10 @@ o integrador não regrava a célula `ATUALIZADO_EM` da aba `_ATUALIZACAO_INTEGRA
 não responder). Por isso não muda a cada refresh da página — só quando a planilha é efetivamente alterada. Os
 dashboards reconsultam a API a cada 30 segundos (cache de 30 segundos) para pegar a atualização assim que acontece.
 
+Ao lado, o "Último registro em" mostra a data do registro mais recente que entrou nas abas **SGA** (coluna
+DATA COMUNICADO EVENTO) e **INTEGRAÇÃO** (coluna Cadastro), e só delas (ver `ultimoRegistro` em `api/_core.js`).
+Datas depois de hoje são erro de digitação e ficam de fora. Ao passar o mouse, aparece a data de cada aba.
+
 ### Status fechados nos gráficos (cancelado/arquivado)
 
 O painel mostra só o trabalho **em aberto** (tarefa aberta no SIGA + negados/exclusivos). Para conferência com o

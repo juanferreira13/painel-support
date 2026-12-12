@@ -527,6 +527,21 @@ function mapProcessoRegulador(get) {
 }
 
 /* ----------------------------------------------------------- carga completa */
+// "Último registro" do topo: a data mais recente em que um registro entrou nas abas SGA (DATA COMUNICADO
+// EVENTO) e INTEGRAÇÃO (Cadastro) — só essas duas. Datas depois de hoje são erro de digitação e ficam de fora.
+export function ultimoRegistro(sga, integracao, hoje = hojeSaoPaulo()) {
+  const maior = (tabela, nomes) => {
+    const c = acharCol((tabela && tabela[0]) || [], nomes);
+    let m = "";
+    if (c >= 0) for (const l of tabela.slice(1)) { const d = paraIso(l[c]); if (d && d <= hoje && d > m) m = d; }
+    return m;
+  };
+  const sgaIso = maior(sga, ["DATA COMUNICADO EVENTO"]);
+  const integracaoIso = maior(integracao, ["Cadastro"]);
+  const iso = sgaIso > integracaoIso ? sgaIso : integracaoIso;
+  return { iso, br: iso ? isoParaBr(iso) : "Não informado", sga: isoParaBr(sgaIso), integracao: isoParaBr(integracaoIso) };
+}
+
 // "Última atualização" = quando a planilha foi modificada pela última vez (modifiedTime do Drive),
 // não a célula _ATUALIZACAO_INTEGRADOR (que o integrador às vezes não regrava). Precisa de escopo
 // Drive; se falhar (sem acesso/escopo), devolve "" e o chamador cai na célula do integrador.
@@ -913,7 +928,8 @@ export async function carregarTudo(cfg) {
   const gerado = dataRegistro && !Number.isNaN(dataRegistro.valueOf())
     ? { iso: dataRegistro.toISOString(), br: dataRegistro.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) }
     : { iso: '', br: 'Não informado' };
-  return { processos, listas, gerado, analises: analisesSga.length ? analisesSga : analises, vistorias, baseProcessos, statusExtra };
+  return { processos, listas, gerado, ultimoRegistro: ultimoRegistro(sga, integracao),
+    analises: analisesSga.length ? analisesSga : analises, vistorias, baseProcessos, statusExtra };
 }
 
 /* ----------------------------------------------------------- gravação (Fase 2): Data da Vistoria Inicial */

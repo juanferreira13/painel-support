@@ -242,6 +242,13 @@
     }
     const g = document.getElementById("gerado-topo");
     if (g) g.textContent = (GS.GERADO && GS.GERADO.br) || "";
+    // "Último registro em": registro mais recente das abas SGA e INTEGRAÇÃO (só ao vivo)
+    const u = GS.ULTIMO_REGISTRO, caixa = document.getElementById("registro-caixa"), r = document.getElementById("registro-topo");
+    if (caixa && r) {
+      caixa.hidden = !(u && u.iso);
+      r.textContent = (u && u.br) || "";
+      caixa.title = u && u.iso ? `Registro mais recente — SGA (data do comunicado): ${u.sga || "—"} · INTEGRAÇÃO (cadastro): ${u.integracao || "—"}` : "";
+    }
   }
   GS.aoMudarFonte = atualizarSeloFonte;   // chamado por dados.js quando a fonte ao vivo resolve
 
