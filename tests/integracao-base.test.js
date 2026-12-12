@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { carregarTudo, ultimoRegistro, impressaoDados, LINHA_CONTROLE } from '../api/_core.js';
+import { carregarTudo, ultimoRegistro, impressaoDados, LINHA_CONTROLE, mesclarOficinas } from '../api/_core.js';
 
 // Planilha falsa: cada aba pedida ao Sheets devolve a tabela daqui; guarda quais abas foram lidas.
 async function carregar(abas) {
@@ -257,4 +257,22 @@ test('"Atualizado em" = última mudança em SGA/INTEGRAÇÃO: edição em outra 
   assert.equal(d.gravado[0].aba, '_ATUALIZACAO_INTEGRADOR!A3:C3');
   assert.equal(d.gravado[0].valores[0][1], '2026-12-12T18:38:56-03:00');
   assert.equal(d.r.gerado.br, '12/12/2026, 18:38');
+});
+
+test('oficinas: a linha mais nova da mesma oficina sobrepõe a antiga sem apagar o que ela não trouxe', () => {
+  const r = mesclarOficinas([
+    { nome: 'PEDRO LTDA', fantasia: 'PEDRO CAR', oficina: 'PEDRO CAR', cnpj: '11.111.111/0001-11', cidade: 'Brasília', uf: 'DF', situacao: 'ATIVO', consultor: 'LUIS', segmento: 'FUNILARIA' },
+    { nome: 'OUTRA', fantasia: '', oficina: 'OUTRA', cnpj: '22.222.222/0001-22', cidade: 'Goiânia', uf: 'GO', situacao: 'ATIVO', consultor: '' },
+    { nome: 'PEDRO LTDA ME', fantasia: '', oficina: 'PEDRO LTDA ME', cnpj: '11111111000111', cidade: '', uf: '0', situacao: 'INATIVO', consultor: '', segmento: 'FUNILARIA E PINTURA' },
+  ]);
+  assert.equal(r.length, 2);
+  const p = r[0];
+  assert.equal(p.nome, 'PEDRO LTDA ME');          // novo
+  assert.equal(p.situacao, 'INATIVO');            // novo
+  assert.equal(p.segmento, 'FUNILARIA E PINTURA');
+  assert.equal(p.fantasia, 'PEDRO CAR');          // vazio no novo: mantém
+  assert.equal(p.oficina, 'PEDRO CAR');
+  assert.equal(p.cidade, 'Brasília');
+  assert.equal(p.uf, 'DF');                       // "0" não apaga
+  assert.equal(p.consultor, 'LUIS');
 });

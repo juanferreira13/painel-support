@@ -112,7 +112,8 @@
       ordenar.addEventListener("change", () => { estado.ordem = ordenar.value; atualizar(); });
       const labOrd = el("label", { class: "campo" }, "Ordenar"); labOrd.append(ordenar);
       const exportar = el("button", { class: "botao claro", type: "button" }, "Exportar CSV");
-      acoes.append(labOrd, exportar);
+      const exportarPdf = el("button", { class: "botao claro", type: "button" }, "Exportar PDF");
+      acoes.append(labOrd, exportar, exportarPdf);
       cabeca.append(tit, acoes);
       const corpoLista = el("div");
       const rodape = el("div", { class: "rodape-lista" });
@@ -261,7 +262,10 @@
       ant.addEventListener("click", () => { pagina--; desenharLista(); window.scrollTo({ top: listaCard.offsetTop - 70, behavior: "smooth" }); });
       prox.addEventListener("click", () => { pagina++; desenharLista(); window.scrollTo({ top: listaCard.offsetTop - 70, behavior: "smooth" }); });
 
-      function atualizar() { desenharIndicadores(filtrados()); pagina = 0; desenharLista(); atualizarBarra(); }
+      function atualizar() {
+        if (estado._recomporFacetas) estado._recomporFacetas();   // filtros interligados
+        desenharIndicadores(filtrados()); pagina = 0; desenharLista(); atualizarBarra();
+      }
 
       /* ----------------------------------------------------------- salvar */
       function atualizarBarra() {
@@ -310,11 +314,17 @@
         const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(obj, null, 1)], { type: "application/json" })), download: nome });
         document.body.append(a); a.click(); a.remove();
       }
-      exportar.addEventListener("click", () => {
+      function tabelaExportacao() {
         const cab = ["Protocolo SIGA", "Protocolo SGA", "Nome", "Placa", "Cidade", "UF", ...(pessoaNoCsv ? [ROT_PESSOA] : []), "Dias", "Status SIGA", "Status SGA", ...cfg.campos.map((c) => c.rot), "Estado"];
         const linhas = (estado.ordenadas || filtrados()).map((p) => [p.protocoloSiga, p.protocoloSga, p.nome, p.placaSiga, p.cidade, p.uf, ...(pessoaNoCsv ? [pessoaDoSetor(p)] : []), p.diasAberto, p.statusSiga, p.statusSga,
           ...cfg.campos.map((c) => { const v = valorAtual(p, c.id); return c.tipo === "date" ? dataBr(v) : v; }), PEND[estadoProcesso(p)].rotulo]);
-        GS.exportarCsv(`preenchimento-${chave}.csv`, cab, linhas);
+        return { cab, linhas };
+      }
+      exportar.addEventListener("click", () => { const t = tabelaExportacao(); GS.exportarCsv(`preenchimento-${chave}.csv`, t.cab, t.linhas); });
+      exportarPdf.addEventListener("click", () => {
+        const t = tabelaExportacao();
+        GS.exportarPdf(`preenchimento-${chave}.pdf`, { titulo: "Preenchimento · " + cfg.rotulo, subtitulo: "Processos do setor e o que foi preenchido.",
+          filtros: H.resumoFiltros(estado), indicadores: GS.lerIndicadores(resumo), cabecalho: t.cab, linhas: t.linhas.map((l) => l.map((v) => (v == null ? "" : String(v)))) });
       });
       document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && !barra.hidden) { e.preventDefault(); btnSalvar.click(); } });
 

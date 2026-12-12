@@ -229,4 +229,124 @@
     const a = el("a", { href: URL.createObjectURL(new Blob(["﻿" + txt], { type: "text/csv;charset=utf-8" })), download: nomeArquivo });
     document.body.append(a); a.click(); a.remove();
   };
+
+  /* ----------------------------------------------------------- exportar PDF */
+  // Relatório em PDF com a identidade visual do Grupo Support (verde da marca, selo "GS", Poppins não vai no
+  // PDF: usa Helvetica). o = { titulo, subtitulo, filtros: ["Estado: DF", ...], indicadores: [[rótulo, valor,
+  // nota]], cabecalho: [...], linhas: [[...]] }. Tabela larga (mais de 12 colunas) sai em A3 deitado.
+  GS.lerIndicadores = function (container) {
+    if (!container) return [];
+    const t = (n, s) => { const x = n.querySelector(s); return x ? x.textContent.replace(/\s+/g, " ").trim() : ""; };
+    return [...container.querySelectorAll(".indicador")].map((n) => [t(n, ".rotulo"), t(n, ".valor"), t(n, ".nota")]).filter((i) => i[0] || i[1]);
+  };
+  GS.exportarPdf = function (nomeArquivo, o) {
+    const J = window.jspdf && window.jspdf.jsPDF;
+    if (!J) { alert("Não foi possível gerar o PDF agora. Recarregue a página e tente de novo."); return; }
+    // Helvetica do PDF só tem o alfabeto latino: troca aspas/travessões tipográficos e tira o resto.
+    const txt = (v) => String(v ?? "").replace(/[–—]/g, "-").replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+      .replace(/…/g, "...").replace(/[^ -ÿ\n]/g, "").replace(/[ \t]+/g, " ").trim();
+    const cab = (o.cabecalho || []).map(txt), linhas = (o.linhas || []).map((l) => l.map(txt));
+    const doc = new J({ orientation: "landscape", unit: "mm", format: cab.length > 12 ? "a3" : "a4", compress: true });
+    const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12, AW = W - 2 * M;
+    const VERDE = [169, 201, 39], VERDE_ESC = [92, 112, 7], TINTA = [55, 52, 53], MUDO = [140, 137, 138], LINHA = [231, 231, 228], PLANO = [246, 246, 243];
+    const agora = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
+    const cor = (c, tipo) => (tipo === "f" ? doc.setFillColor(...c) : tipo === "d" ? doc.setDrawColor(...c) : doc.setTextColor(...c));
+    const fonte = (tam, negrito) => { doc.setFont("helvetica", negrito ? "bold" : "normal"); doc.setFontSize(tam); };
+
+    function topo() {   // faixa verde, selo GS, nome da empresa e data — em todas as páginas
+      cor(VERDE, "f"); doc.rect(0, 0, W, 2.5, "F");
+      doc.roundedRect(M, 7, 11, 11, 2, 2, "F");
+      cor([255, 255, 255]); fonte(11, true); doc.text("GS", M + 5.5, 14.3, { align: "center" });
+      cor(TINTA); fonte(11, true); doc.text("Grupo Support", M + 14, 11.6);
+      cor(MUDO); fonte(8); doc.text("Sinistro · Painel de acompanhamento", M + 14, 16);
+      doc.text("Gerado em " + agora, W - M, 11.6, { align: "right" });
+      doc.text(txt(o.titulo), W - M, 16, { align: "right" });
+      cor(LINHA, "d"); doc.setLineWidth(0.3); doc.line(M, 21, W - M, 21);
+      return 27;
+    }
+    let y = topo();
+    // título, subtítulo e filtros (só na 1ª página)
+    cor(TINTA); fonte(16, true); doc.text(txt(o.titulo), M, y + 2); y += 8;
+    if (o.subtitulo) { cor(MUDO); fonte(9); for (const l of doc.splitTextToSize(txt(o.subtitulo), AW)) { doc.text(l, M, y); y += 4.5; } }
+    const filtros = (o.filtros || []).map(txt).filter(Boolean);
+    fonte(8.5, true); cor(VERDE_ESC); doc.text("Filtros aplicados", M, y + 1.5); y += 5.5;
+    fonte(8.5); cor(TINTA);
+    for (const l of doc.splitTextToSize(filtros.length ? filtros.join("   ·   ") : "Nenhum (todos os registros)", AW)) { doc.text(l, M, y); y += 4.3; }
+    y += 2;
+    // indicadores: caixas lado a lado, como os cartões do painel
+    const ind = (o.indicadores || []).map((i) => i.map(txt));
+    if (ind.length) {
+      const porLinha = Math.min(ind.length, cab.length > 12 ? 8 : 6), gap = 3, bw = (AW - gap * (porLinha - 1)) / porLinha, bh = 17;
+      ind.forEach((i, k) => {
+        const x = M + (k % porLinha) * (bw + gap), yy = y + Math.floor(k / porLinha) * (bh + gap);
+        cor(PLANO, "f"); cor(LINHA, "d"); doc.roundedRect(x, yy, bw, bh, 1.5, 1.5, "FD");
+        cor(VERDE, "f"); doc.rect(x, yy + 2, 1.2, bh - 4, "F");
+        cor(MUDO); fonte(7); doc.text(doc.splitTextToSize(i[0] || "", bw - 6)[0] || "", x + 4, yy + 5);
+        cor(TINTA); fonte(13, true); doc.text(i[1] || "", x + 4, yy + 11.2);
+        if (i[2]) { cor(MUDO); fonte(6.5); doc.text(doc.splitTextToSize(i[2], bw - 6)[0] || "", x + 4, yy + 15); }
+      });
+      y += Math.ceil(ind.length / porLinha) * (bh + gap) + 2;
+    }
+    // tabela
+    const TAM = cab.length > 20 ? 6.5 : 7.5, PAD = 1.2, LH = TAM * 0.42, MAXL = 3, BASE_Y = H - 12;
+    fonte(TAM);
+    const amostra = linhas.slice(0, 400);
+    const natural = cab.map((h, c) => {
+      let m = doc.getTextWidth(h) * 0.6;
+      for (const l of amostra) m = Math.max(m, doc.getTextWidth(l[c] || ""));
+      return Math.min(Math.max(m, 8), 70) + 2 * PAD;
+    });
+    // Cabe na largura: se sobra, distribui; se falta, só as colunas longas encolhem (as curtas, como CNPJ
+    // e UF, ficam inteiras) — procura o teto de largura que faz a soma caber.
+    const soma = natural.reduce((a, b) => a + b, 0) || 1;
+    let larg = natural.map((w) => (w * AW) / soma);
+    if (soma > AW) {
+      let lo = 0, hi = Math.max(...natural);
+      for (let i = 0; i < 40; i++) { const c = (lo + hi) / 2; if (natural.reduce((a, w) => a + Math.min(w, c), 0) > AW) hi = c; else lo = c; }
+      const teto = natural.map((w) => Math.min(w, lo)), s = teto.reduce((a, b) => a + b, 0) || 1;
+      larg = teto.map((w) => (w * AW) / s);
+    }
+    const quebrar = (t, w, max) => {
+      const ls = doc.splitTextToSize(t || "", Math.max(w - 2 * PAD, 2));
+      if (ls.length <= max) return ls;
+      const r = ls.slice(0, max); r[max - 1] = r[max - 1].replace(/.{0,2}$/, "") + "...";
+      return r;
+    };
+    function cabecalhoTabela() {
+      fonte(TAM, true);
+      const cels = cab.map((h, c) => quebrar(h, larg[c], 2));
+      const hh = Math.max(...cels.map((l) => l.length), 1) * LH + 2 * PAD + 0.6;
+      cor(VERDE_ESC, "f"); doc.rect(M, y, AW, hh, "F");
+      cor([255, 255, 255]);
+      let x = M;
+      cels.forEach((ls, c) => { ls.forEach((l, k) => doc.text(l, x + PAD, y + PAD + LH * (k + 0.8))); x += larg[c]; });
+      y += hh; fonte(TAM);
+    }
+    cor(MUDO); fonte(8); doc.text(`${linhas.length.toLocaleString("pt-BR")} registro(s)`, M, y + 1); y += 4;
+    if (!cab.length) { /* sem tabela */ }
+    else if (!linhas.length) { cabecalhoTabela(); cor(MUDO); fonte(9); doc.text("Nenhum registro com os filtros atuais.", M + PAD, y + 6); }
+    else {
+      if (y + 20 > BASE_Y) { doc.addPage(); y = topo(); }
+      cabecalhoTabela();
+      linhas.forEach((l, r) => {
+        const cels = cab.map((_, c) => quebrar(l[c] || "", larg[c], MAXL));
+        const rh = Math.max(...cels.map((x) => x.length), 1) * LH + 2 * PAD;
+        if (y + rh > BASE_Y) { doc.addPage(); y = topo(); cabecalhoTabela(); }
+        if (r % 2) { cor(PLANO, "f"); doc.rect(M, y, AW, rh, "F"); }
+        cor(TINTA);
+        let x = M;
+        cels.forEach((ls, c) => { ls.forEach((t, k) => doc.text(t, x + PAD, y + PAD + LH * (k + 0.8))); x += larg[c]; });
+        cor(LINHA, "d"); doc.setLineWidth(0.15); doc.line(M, y + rh, M + AW, y + rh);
+        y += rh;
+      });
+    }
+    // rodapé com paginação
+    const n = doc.getNumberOfPages();
+    for (let p = 1; p <= n; p++) {
+      doc.setPage(p); cor(MUDO); fonte(7);
+      doc.text("Grupo Support · uso interno - contém dados de associados, não compartilhe.", M, H - 6);
+      doc.text(`Página ${p} de ${n}`, W - M, H - 6, { align: "right" });
+    }
+    doc.save(nomeArquivo);
+  };
 })();

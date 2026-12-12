@@ -55,7 +55,19 @@
           detalhe.append(el('summary', null, rotulo), el('p', { style: 'white-space: pre-wrap' }, dados), el('p', { style: 'white-space: pre-wrap' }, item.texto), pdf);
           return detalhe;
         });
-        lista.replaceChildren(cab, ...(blocos.length ? blocos : [el('p', null, 'Nenhuma transcrição encontrada.')]));
+        // Exportar a lista (CSV e PDF com a identidade do painel) — sem o texto transcrito, só os dados de cada registro.
+        const COLS = ['Referência', 'Arquivo', 'Usuário', 'Criado em', 'Data', 'Analista', 'Associado', 'Envolvido', 'Nome do envolvido', 'Placa', 'ID Octa', 'Telefone'];
+        const linhasExp = () => j.registros.map((item) => { const m = item.metadados || {}; return [item.referencia || '', item.nome_arquivo || '', item.usuario || '',
+          item.criado_em ? new Date(item.criado_em).toLocaleString('pt-BR') : '', m.data ? m.data.split('-').reverse().join('/') : '', m.analista || '', m.associado || '',
+          m.envolvido || '', m.nome || '', m.placa || '', m.octa || '', m.telefone || '']; });
+        const csv = el('button', { type: 'button', class: 'botao' }, 'Exportar CSV');
+        const pdfLista = el('button', { type: 'button', class: 'botao claro' }, 'Exportar PDF');
+        csv.addEventListener('click', () => window.GS.exportarCsv('transcricoes.csv', COLS, linhasExp()));
+        pdfLista.addEventListener('click', () => window.GS.exportarPdf('transcricoes.pdf', { titulo: 'Transcrições de áudio',
+          subtitulo: j.administrador ? 'Transcrições da equipe.' : 'Minhas transcrições.', filtros: [], indicadores: [['Transcrições', String(j.registros.length), 'registros']],
+          cabecalho: COLS, linhas: linhasExp() }));
+        const acoes = el('div', { class: 'exportar-grupo', style: 'margin: 8px 0 12px' }); acoes.append(csv, pdfLista);
+        lista.replaceChildren(cab, acoes, ...(blocos.length ? blocos : [el('p', null, 'Nenhuma transcrição encontrada.')]));
       } catch (e) { lista.replaceChildren(el('p', null, e.message)); }
     }
     form.addEventListener('submit', async (e) => {

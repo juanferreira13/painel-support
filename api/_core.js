@@ -526,6 +526,22 @@ function mapProcessoRegulador(get) {
   return p;
 }
 
+// Aba OFICINAS: a equipe acrescenta blocos novos no fim sem apagar as linhas antigas, então a mesma oficina
+// (mesmo CNPJ/CPF; sem documento, mesmo nome) pode aparecer mais de uma vez. Junta numa linha só: a mais
+// nova (mais abaixo) sobrepõe a antiga campo a campo, e campo vazio (ou "0") na nova não apaga o que havia.
+export function mesclarOficinas(lista) {
+  const vazio = (v) => { const s = String(v ?? "").trim(); return !s || s === "0"; };
+  const chaveDe = (o) => { const d = String(o.cnpj || "").replace(/\D/g, ""); return d ? "d:" + d : "n:" + norm(o.nome || o.fantasia); };
+  const porChave = new Map();
+  for (const o of lista) {
+    const k = chaveDe(o), atual = porChave.get(k);
+    if (!atual) { porChave.set(k, { ...o }); continue; }
+    for (const [campo, v] of Object.entries(o)) if (!vazio(v)) atual[campo] = v;
+    atual.oficina = atual.fantasia || atual.nome;
+  }
+  return [...porChave.values()];
+}
+
 /* ----------------------------------------------------------- carga completa */
 // "Último registro" do topo: a data mais recente em que um registro entrou nas abas SGA (DATA COMUNICADO
 // EVENTO) e INTEGRAÇÃO (Cadastro) — só essas duas. Datas depois de hoje são erro de digitação e ficam de fora.
@@ -912,7 +928,8 @@ export async function carregarTudo(cfg) {
   // aba OFICINAS (cadastro) -> lista detalhada p/ a página de Oficinas. CNPJ = coluna E (índice 4).
   const getOfi = indexador(ofiAba[0] || []);
   const E_CNPJ = 4;
-  const oficinas = ofiAba.slice(1).map((linha) => {
+  // A aba recebe blocos novos no fim: a linha mais nova de uma oficina sobrepõe a antiga (mesclarOficinas).
+  const oficinas = mesclarOficinas(ofiAba.slice(1).map((linha) => {
     const g = (...n) => getOfi(linha, ...n);
     const nome = limpo(g("Nome", "Razão social", "Razao social"));
     const fantasia = limpo(g("Nome fantasia", "Nome Fantasia", "Fantasia"));
@@ -927,13 +944,13 @@ export async function carregarTudo(cfg) {
       complemento: limpo(g("Complemento")),
       bairro: limpo(g("Bairro")),
       cidade: limpo(g("Cidade")),
-      uf: limpo(g("Estado", "UF")).toUpperCase(),
+      uf: limpo(g("Estado", "UF")).toUpperCase().replace(/^0$/, ""),
       segmento: limpo(g("Segmento")),
       site: limpo(g("Site", "Website")),
       situacao: limpo(g("Situação", "Situacao", "Status")).toUpperCase(),
       consultor: limpo(g("Consultor Técnico", "Consultor Tecnico", "Consultor", "Contato")),
     };
-  }).filter((o) => o.nome || o.fantasia || o.cnpj);
+  }).filter((o) => o.nome || o.fantasia || o.cnpj));
 
   const doc = (v) => trim(v).replace(/\D/g, "");
   const oficinasPorDoc = new Map();

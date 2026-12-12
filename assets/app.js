@@ -517,6 +517,25 @@
     container.append(el("p", null, titulo), limpar, rolagem);
   }
 
+  /* exportação: CSV + PDF lado a lado no cabeçalho dos cartões de lista */
+  function botoesExportar() {
+    const csv = el("button", { class: "botao", type: "button" }, "Exportar CSV");
+    const pdf = el("button", { class: "botao claro", type: "button" }, "Exportar PDF");
+    const grupo = el("div", { class: "exportar-grupo" }); grupo.append(csv, pdf);
+    return { csv, pdf, grupo };
+  }
+  // Filtros em uso, em texto, para o cabeçalho do PDF ("Estado: DF, GO", "Período: ...", "Busca: ...").
+  function resumoFiltros(estado, extras) {
+    const out = [];
+    for (const id in (estado._multi || {})) {
+      const c = estado._multi[id];
+      if (c && c.arr && c.arr.length) out.push(`${c.rotulo}: ${c.arr.map((v) => c.rotDe(v)).join(", ")}`);
+    }
+    if (estado.dataDe || estado.dataAte) out.push(`Período: ${estado.dataDe ? dataBr(estado.dataDe) : "início"} a ${estado.dataAte ? dataBr(estado.dataAte) : "hoje"}`);
+    if (estado.busca) out.push(`Busca: "${estado.busca}"`);
+    return out.concat(extras || []);
+  }
+
   /* filtros (barra) */
   // Fábrica de filtros de múltipla seleção, reutilizável (barra dos dashboards e página de Oficinas).
   // `w` é o container onde cada campo é anexado; os controles ficam em `estado._multi[id]`.
@@ -545,9 +564,15 @@
       let caixas = [];
       // Monta as caixas a partir dos pares. O 1º par é o rótulo "Todos/Todas" (sentinela "" ou "*");
       // Status SGA tem "" como valor legítimo ("(não preenchido)") — por isso só descartamos o 1º.
+      let chaveOpcoes = null;
       function montar(novosPares) {
         const opcoes = novosPares.slice(1);
         for (const k of arr) if (!opcoes.some(([v]) => v === k)) opcoes.push([k, k === "" ? "(não preenchido)" : k]);
+        // Os filtros se recompõem a cada mudança (filtros interligados): se as opções não mudaram,
+        // só sincroniza as marcações — não redesenha a lista aberta (mantém rolagem e foco).
+        const chave = JSON.stringify(opcoes);
+        if (chave === chaveOpcoes) { sincroniza(); return; }
+        chaveOpcoes = chave;
         opcoesAtuais = opcoes;
         caixas = [];
         const linhas = opcoes.map(([v, t]) => {
@@ -570,7 +595,8 @@
         botao.setAttribute("aria-label", `${rotulo}: ${arr.length === 0 ? "todos" : arr.length + " selecionados"}`);
       }
       function sincroniza() { for (const cb of caixas) cb.checked = arr.includes(cb.value); rotular(); }
-      const ctrl = { fechar: () => { pop.hidden = true; botao.setAttribute("aria-expanded", "false"); }, sincroniza, recompor: montar };
+      const ctrl = { fechar: () => { pop.hidden = true; botao.setAttribute("aria-expanded", "false"); }, sincroniza, recompor: montar,
+                     rotulo, arr, rotDe: (v) => { const c = caixas.find((cb) => cb.value === v); return c ? c._rot : v; } };
       botao.addEventListener("click", () => { const abrir = pop.hidden; fecharPopovers(ctrl); pop.hidden = !abrir; botao.setAttribute("aria-expanded", String(abrir)); });
       montar(pares);
       popovers.push(ctrl);
@@ -604,7 +630,11 @@
     // escolhido. dcampoFiltro acompanha o "Data por" do gerencial; nos demais é fixo (cfg.dataCampo).
     const ordPt = (a, b) => a.localeCompare(b, "pt-BR");
     const dcampoFiltro = () => cfg.dataCampo || estado.dataCampo || "abertura";
+    // Filtros interligados: ao montar as opções de um filtro, `baseFaceta` guarda os processos que passam
+    // por TODOS os outros filtros (período, busca, cartões e os demais campos) — só ele mesmo fica de fora.
+    let baseFaceta = null;
     const noPeriodo = () => {
+      if (baseFaceta) return baseFaceta;
       const dc = dcampoFiltro(), de = estado.dataDe, ate = estado.dataAte;
       if (!de && !ate) return dados.processos;
       return dados.processos.filter((p) => { const v = p[dc] || ""; return (!de || v >= de) && (!ate || v <= ate); });
@@ -639,6 +669,18 @@
     };
     const aoMudarComDin = () => { lerFiltros(estado, cfg); atualizarDinamicos(); aoMudar(); };
     estado._recomporCidades = atualizarDinamicos;   // sincFiltros e mudanças de UF/período recompõem tudo
+    // Recompõe as opções de cada filtro pelo que sobra com os OUTROS filtros aplicados. Não tira nada da
+    // seleção (o que já foi marcado continua marcado, mesmo sem processos). Chamado a cada atualização da tela.
+    const semEste = (id) => aplicarFiltros(dados.processos, cfg, dados, Object.assign({}, estado, { [id]: [] }));
+    estado._recomporFacetas = () => {
+      const recompor = (id, paresFn) => {
+        if (!estado._multi[id]) return;
+        baseFaceta = semEste(id);
+        try { estado._multi[id].recompor(paresFn()); } finally { baseFaceta = null; }
+      };
+      for (const d of dinamicos) recompor(d.id, d.paresFn);
+      recompor("cidade", paresCidade);
+    };
     if (cfg.modelo === "geral") {
       const setorPresentes = () => new Set(noPeriodo().map((p) => p.setor));
       const paresSetor = () => { const pres = setorPresentes(); return [["", "Todos"], ...(dados.listas.setores || []).filter((s) => pres.has(s)).map((s) => [s, s])]; };
@@ -1021,15 +1063,16 @@
       card.insertBefore(t, card.firstChild);
     }
     const listaCard = { c: el("section", { class: "cartao" }), corpo: el("div") };
-    const exportar = el("button", { class: "botao", type: "button" }, "Exportar CSV");
+    const exp = botoesExportar(), exportar = exp.csv;
     const cabeca = el("div", { class: "cabeca" });
     const tituloWrap = el("div"); tituloWrap.append(el("h2", null, "Processos"), el("p", { class: "sub lista-sub" }));
-    cabeca.append(tituloWrap, exportar);
+    cabeca.append(tituloWrap, exp.grupo);
     listaCard.c.append(cabeca, listaCard.corpo);
     if (cfg.modelo === "regulacao") grade.prepend(listaCard.c);
     else grade.append(listaCard.c);
 
     function atualizar() {
+      if (estado._recomporFacetas) estado._recomporFacetas();   // filtros interligados
       const tarefasDiretoria = new Set(["LAUDO DO COMITE", "ANALISAR PARECER DO COMITE"]);
       const acompanharDiretoria = chave === "reguladores" && (Array.isArray(estado.tarefa) ? estado.tarefa : [estado.tarefa]).some((t) => tarefasDiretoria.has(statusNorm(t)));
       const linhasTabela = aplicarFiltros(dados.processos, cfg, dados, estado).filter((p) => acompanharDiretoria || !acompanhamentoDiretoria(p));
@@ -1160,6 +1203,15 @@
       exportar.onclick = () => {
         const cab = cfg.colunas.map((c) => c.rot);
         GS.exportarCsv(`dashboard-${chave}.csv`, cab, (estado.ordenadas || linhas).map((p) => cfg.colunas.map((c) => valorColuna(p, c, cfg))));
+      };
+      exp.pdf.onclick = () => {
+        const sub = listaCard.c.querySelector(".lista-sub");
+        GS.exportarPdf(`dashboard-${chave}.pdf`, {
+          titulo: cfg.tituloDash || cfg.rotulo, subtitulo: sub ? sub.textContent : "",
+          filtros: resumoFiltros(estado), indicadores: GS.lerIndicadores(resumo),
+          cabecalho: cfg.colunas.map((c) => c.rot),
+          linhas: (estado.ordenadas || linhas).map((p) => cfg.colunas.map((c) => valorColuna(p, c, cfg))),
+        });
       };
     }
     function sincFiltros() {
@@ -1382,9 +1434,9 @@
     await GS.DB.garantir();
     const todas = ((GS.DB.listas && GS.DB.listas.oficinas) || []).slice();
     // Filtros de valor são multivalorados (arrays, [] = sem filtro); "faltante" é um modo (string).
-    const estado = { busca: "", cidade: [], uf: [], consultor: [], situacao: [], segmento: [], faltante: "", ordem: "oficina", desc: false, pagina: 0, porPagina: 10, _multi: {} };
+    const estado = { busca: "", cidade: [], uf: [], consultor: [], situacao: [], faltante: "", ordem: "oficina", desc: false, pagina: 0, porPagina: 10, _multi: {} };
     const COLS = [
-      { rot: "Oficina", key: "oficina" }, { rot: "Razão social", key: "nome" }, { rot: "Nome fantasia", key: "fantasia" },
+      { rot: "Razão social", key: "nome" }, { rot: "Nome fantasia", key: "fantasia" },
       { rot: "CNPJ/CPF", key: "cnpj" }, { rot: "Telefone", key: "telefone" }, { rot: "E-mail", key: "email" },
       { rot: "CEP", key: "cep" }, { rot: "Logradouro", key: "logradouro" }, { rot: "Número", key: "numero" },
       { rot: "Complemento", key: "complemento" }, { rot: "Bairro", key: "bairro" }, { rot: "Cidade", key: "cidade" },
@@ -1401,7 +1453,7 @@
       "Cadastro das oficinas — contato, consultor responsável, endereço, segmento e situação. Fonte: aba OFICINAS do gerencial."));
 
     // --- barra de filtros ---
-    const distintos = (campo) => [...new Set(todas.map((o) => (o[campo] || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    const distintos = (campo, base = todas) => [...new Set(base.map((o) => (o[campo] || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
     const fil = el("section", { class: "filtros", "aria-label": "Filtros" });
     const fw = el("div", { class: "largura" });
     const aoMudar = () => { estado.pagina = 0; desenhar(); };
@@ -1420,7 +1472,6 @@
     campoMulti("cidade", "Cidade", paresCidade(), estado.cidade);
     campoMulti("uf", "Estado", [["", "Todos"], ...distintos("uf").map((c) => [c, c])], estado.uf, atualizarCidades);
     campoMulti("consultor", "Consultor", [["", "Todos"], ...distintos("consultor").map((c) => [c, c])], estado.consultor);
-    campoMulti("segmento", "Segmento", [["", "Todos"], ...distintos("segmento").map((c) => [c, c])], estado.segmento);
     campoMulti("situacao", "Situação", [["", "Todas"], ...distintos("situacao").map((c) => [c, c])], estado.situacao);
     // "Informação faltante" é um modo (campo único), não um atributo multivalorado.
     const campoSel = (rotulo, chave, pares) => {
@@ -1453,29 +1504,35 @@
     const listaCard = el("section", { class: "cartao" });
     const cabeca = el("div", { class: "cabeca" });
     const tituloWrap = el("div"); tituloWrap.append(el("h2", null, "Oficinas"), el("p", { class: "sub lista-sub" }));
-    const exportar = el("button", { class: "botao", type: "button" }, "Exportar CSV");
-    cabeca.append(tituloWrap, exportar);
+    const exp = botoesExportar(), exportar = exp.csv;
+    cabeca.append(tituloWrap, exp.grupo);
     const corpo = el("div");
     listaCard.append(cabeca, corpo);
     w.append(resumo, listaCard);
     area.append(w);
     mount.append(area);
 
-    function filtrar() {
+    // `ignorar`: monta as opções de um filtro com todos os OUTROS aplicados (filtros interligados).
+    function filtrar(ignorar) {
       const termo = GS.semAcento(estado.busca || "");
+      const f = (k) => k !== ignorar && temFil(estado[k]);
       return todas.filter((o) => {
-        if (temFil(estado.cidade) && !casa(estado.cidade, (o.cidade || "").trim())) return false;
-        if (temFil(estado.uf) && !casa(estado.uf, (o.uf || "").trim())) return false;
-        if (temFil(estado.consultor) && !casa(estado.consultor, (o.consultor || "").trim())) return false;
-        if (temFil(estado.situacao) && !casa(estado.situacao, (o.situacao || "").trim())) return false;
-        if (temFil(estado.segmento) && !casa(estado.segmento, (o.segmento || "").trim())) return false;
+        if (f("cidade") && !casa(estado.cidade, (o.cidade || "").trim())) return false;
+        if (f("uf") && !casa(estado.uf, (o.uf || "").trim())) return false;
+        if (f("consultor") && !casa(estado.consultor, (o.consultor || "").trim())) return false;
+        if (f("situacao") && !casa(estado.situacao, (o.situacao || "").trim())) return false;
         if (estado.faltante === "qualquer" && !CAMPOS_FALTANTES.some((c) => falta(o, c.key))) return false;
         if (estado.faltante && estado.faltante !== "qualquer" && !falta(o, estado.faltante)) return false;
         if (termo) { const alvo = GS.semAcento([o.oficina, o.nome, o.fantasia, o.cnpj, o.cidade, o.consultor].join(" ")); if (!alvo.includes(termo)) return false; }
         return true;
       });
     }
+    const ROT_TODOS = { cidade: "Todas", uf: "Todos", consultor: "Todos", situacao: "Todas" };
+    function recomporFacetas() {
+      for (const id of Object.keys(ROT_TODOS)) if (estado._multi[id]) estado._multi[id].recompor([["", ROT_TODOS[id]], ...distintos(id, filtrar(id)).map((c) => [c, c])]);
+    }
     function desenhar() {
+      recomporFacetas();
       const linhas = filtrar();
       const ufs = new Set(linhas.map((o) => o.uf).filter(Boolean));
       const cons = new Set(linhas.map((o) => o.consultor).filter(Boolean));
@@ -1550,6 +1607,12 @@
       corpo.replaceChildren(rol, rod);
       for (const s of listaCard.querySelectorAll(".lista-sub")) s.textContent = `${nf.format(ord.length)} de ${nf.format(todas.length)} oficinas, conforme os filtros.`;
       exportar.onclick = () => GS.exportarCsv("oficinas.csv", COLS.map((c) => c.rot), ord.map((o) => COLS.map((c) => o[c.key] == null ? "" : o[c.key])));
+      exp.pdf.onclick = () => GS.exportarPdf("oficinas.pdf", {
+        titulo: "Rede de oficinas", subtitulo: "Cadastro das oficinas. Fonte: aba OFICINAS do gerencial.",
+        filtros: resumoFiltros(estado, estado.faltante ? ["Informação faltante: " + filtroFaltante.selectedOptions[0].textContent] : []),
+        indicadores: GS.lerIndicadores(resumo),
+        cabecalho: COLS.map((c) => c.rot), linhas: ord.map((o) => COLS.map((c) => (o[c.key] == null ? "" : String(o[c.key])))),
+      });
     }
 
     if (!todas.length) corpo.replaceChildren(el("div", { style: "padding:24px 0;color:var(--mudo)" }, "Nenhuma oficina no cadastro (aba OFICINAS)."));
@@ -1592,7 +1655,7 @@
   }
 
   // expõe para formulario.js reaproveitar helpers
-  GS._helpers = { PEND, ORDEM_PEND, selo, pendencia, pessoaDe, abertura, indicadorFixo, cartao, carregando, trilha, construirFiltros, lerFiltros, aplicarFiltros, barrasPorCampo, tabelaPessoas, colsPessoaPend, colsPessoaReg, valorColuna, listaProcessos, indicadores, renderOficinas, modeloVeiculo, modeloPrincipal };
+  GS._helpers = { resumoFiltros, PEND, ORDEM_PEND, selo, pendencia, pessoaDe, abertura, indicadorFixo, cartao, carregando, trilha, construirFiltros, lerFiltros, aplicarFiltros, barrasPorCampo, tabelaPessoas, colsPessoaPend, colsPessoaReg, valorColuna, listaProcessos, indicadores, renderOficinas, modeloVeiculo, modeloPrincipal };
 
   document.addEventListener("DOMContentLoaded", async () => {
     try { await GS.DB.garantir(); } catch (_) {}   // resolve o papel antes de montar o menu
