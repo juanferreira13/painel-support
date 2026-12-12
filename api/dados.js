@@ -59,8 +59,8 @@ export default async function handler(req, res) {
       cache = { t: agora, dados: await carregarTudo({ saJson, sheetSinistro, sheetReguladores, sheetConsultores }), erro: null };
     }
     const { processos, listas, gerado, ultimoRegistro, analises, vistorias, statusExtra } = cache.dados;
-    // "Atualizado em" do topo = última modificação da planilha (modifiedTime do Drive, lido em
-    // carregarTudo); se o Drive não respondeu, cai na célula ATUALIZADO_EM de _ATUALIZACAO_INTEGRADOR.
+    // "Atualizado em" do topo = última mudança nos dados de SGA e INTEGRAÇÃO (impressão digital guardada em
+    // _ATUALIZACAO_INTEGRADOR, ver carregarTudo); sem ela, a modificação da planilha no Drive.
     const saida = processos.filter(vePermitido);
     // statusExtra = fechados (cancelado/arquivado) só p/ os gráficos de status; permissão pelos _grupos.
     const vePermitidoExtra = (p) => permitidos.some((k) => (p._grupos || []).includes(k));

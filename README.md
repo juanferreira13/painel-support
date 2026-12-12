@@ -18,11 +18,13 @@ a ler a aba SIGA.
 
 ## Atualização de dados e transcrições
 
-O "Atualizado em" do topo é a **última modificação da planilha** (`modifiedTime` do Google Drive, lido com a
-conta de serviço — escopo `drive.metadata.readonly`). Reflete qualquer atualização real dos dados, mesmo quando
-o integrador não regrava a célula `ATUALIZADO_EM` da aba `_ATUALIZACAO_INTEGRADOR` (usada como fallback se o Drive
-não responder). Por isso não muda a cada refresh da página — só quando a planilha é efetivamente alterada. Os
-dashboards reconsultam a API a cada 30 segundos (cache de 30 segundos) para pegar a atualização assim que acontece.
+O "Atualizado em" do topo é a **última mudança nos dados das abas SGA (A:AF) e INTEGRAÇÃO (A:S)**, as colunas
+que o integrador grava. Edições em outras abas não contam. O Drive só informa a modificação do arquivo inteiro,
+então o painel guarda uma impressão digital dessas duas abas na linha **"SGA + INTEGRAÇÃO"** da aba
+`_ATUALIZACAO_INTEGRADOR`: coluna B = hora, coluna C = impressão. Quando a impressão muda, o painel grava como
+hora a modificação da planilha no Drive naquele momento (`modifiedTime`, escopo `drive.metadata.readonly`), que é
+quando o integrador gravou. Para marcar uma hora à mão, preencha a coluna B e apague a C. Sem essa linha, o topo
+usa a modificação da planilha no Drive. Os dashboards consultam de novo a cada 30 segundos (cache de 30 segundos).
 
 Ao lado, o "Último registro em" mostra a data do registro mais recente que entrou nas abas **SGA** (coluna
 DATA COMUNICADO EVENTO) e **INTEGRAÇÃO** (coluna Cadastro), e só delas (ver `ultimoRegistro` em `api/_core.js`).

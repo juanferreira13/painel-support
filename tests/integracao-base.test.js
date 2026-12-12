@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { carregarTudo, ultimoRegistro } from '../api/_core.js';
+import { carregarTudo, ultimoRegistro, impressaoDados, LINHA_CONTROLE } from '../api/_core.js';
 
 // Planilha falsa: cada aba pedida ao Sheets devolve a tabela daqui; guarda quais abas foram lidas.
 async function carregar(abas) {
@@ -156,7 +156,7 @@ test('fechados (cancelado/arquivado) sem tarefa entram só em statusExtra, não 
   assert.ok(bob._grupos.includes('analistas'));          // tem ANALISTA RESPONSAVEL
 });
 
-test('"Atualizado em" do topo é a última modificação da planilha (modifiedTime do Drive), não a hora da leitura', async () => {
+test('sem dados de SGA/INTEGRAÇÃO para comparar, "Atualizado em" cai na modificação da planilha (Drive), não na célula antiga', async () => {
   const { default: handler } = await import('../api/dados.js');
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const env = { ...process.env }, original = globalThis.fetch;
@@ -166,7 +166,7 @@ test('"Atualizado em" do topo é a última modificação da planilha (modifiedTi
   });
   const emissaoCelula = '2020-01-01T08:00:00-03:00';   // célula _ATUALIZACAO_INTEGRADOR (defasada)
   const modificado = '2026-12-10T19:53:23.887Z';        // última modificação real da planilha (Drive)
-  const abas = { '_ATUALIZACAO_INTEGRADOR!A1:B2': [['FONTE', 'ATUALIZADO_EM'], ['SGA', emissaoCelula]] };
+  const abas = { '_ATUALIZACAO_INTEGRADOR!A1:C20': [['FONTE', 'ATUALIZADO_EM'], ['SGA', emissaoCelula]] };
   globalThis.fetch = async (url) => {
     const u = String(url);
     if (u.includes('oauth2.googleapis.com')) return { json: async () => ({ access_token: 'teste' }) };
@@ -194,4 +194,67 @@ test('"Último registro" = data mais recente entre SGA (DATA COMUNICADO EVENTO) 
   // vem na carga e no /api/dados
   const { r } = await carregar({ 'SGA!A:AF': sgaAba, 'INTEGRAÇÃO!A:AF': integAba, 'TAREFAS!A:C': TAREFAS });
   assert.equal(r.ultimoRegistro.integracao, '10/12/2026');
+});
+
+test('impressão de SGA (A:AF) + INTEGRAÇÃO (A:S): ignora fórmulas depois dessas colunas e células vazias do fim', () => {
+  const sgaA = [['PROTOCOLO', 'TIPO EVENTO'], ['1', 'ASSOCIADO']];
+  const intA = [['Numero', 'Cadastro'], ['2026-1', '10/12/2026']];
+  const base = impressaoDados(sgaA, intA);
+  const col = (l, i, v) => { const x = [...l]; while (x.length < i) x.push(''); x[i] = v; return x; };
+  // INTEGRAÇÃO T em diante (índice 19+) e SGA AG em diante (índice 32+) não contam
+  assert.equal(impressaoDados(sgaA, [intA[0], col(intA[1], 23, 'Analisar Documentos')]), base);
+  assert.equal(impressaoDados([sgaA[0], col(sgaA[1], 32, 'ação da equipe')], intA), base);
+  assert.equal(impressaoDados([sgaA[0], [...sgaA[1], '', '']], intA), base);
+  // mudança de dado em A:S / A:AF conta
+  assert.notEqual(impressaoDados(sgaA, [intA[0], ['2026-1', '11/12/2026']]), base);
+  assert.notEqual(impressaoDados([sgaA[0], col(sgaA[1], 31, 'x')], intA), base);
+});
+
+// carga com Drive + escrita na linha de controle de _ATUALIZACAO_INTEGRADOR (guarda o que foi gravado)
+async function carregarComControle(controle, modificado) {
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const saJson = { client_email: 'teste@example.invalid', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+  const abas = {
+    'SGA!A:AF': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO')],
+    'INTEGRAÇÃO!A:AF': [CAB_INTEG, integ('2025-1', 'FINALIZADO', 'Ana', 'Associado', 'AAA-1111', '100', 'Análise do Processo')],
+    'TAREFAS!A:C': TAREFAS,
+    '_ATUALIZACAO_INTEGRADOR!A1:C20': [['FONTE', 'ATUALIZADO_EM'], ['SGA', '2026-12-07T07:43:04-03:00'], ...(controle ? [controle] : [])],
+  };
+  const gravado = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes('oauth2.googleapis.com')) return { json: async () => ({ access_token: 'teste' }) };
+    if (u.includes('/drive/v3/files/')) return { json: async () => ({ modifiedTime: modificado }) };
+    const aba = decodeURIComponent(u.split('/values/')[1].split('?')[0]);
+    if (opts.method === 'PUT') { gravado.push({ aba, valores: JSON.parse(opts.body).values }); return { json: async () => ({}) }; }
+    return { json: async () => ({ values: abas[aba] || [] }) };
+  };
+  try { return { r: await carregarTudo({ saJson, sheetSinistro: 'gerencial', sheetReguladores: '' }), gravado, abas }; }
+  finally { globalThis.fetch = original; }
+}
+
+test('"Atualizado em" = última mudança em SGA/INTEGRAÇÃO: edição em outra aba não muda a hora', async () => {
+  const drive = '2026-12-12T21:38:56.473Z';   // alguém editou outra aba às 18:38
+  // 1ª carga sem linha de controle: registra a impressão com a hora do Drive
+  const a = await carregarComControle(null, drive);
+  assert.equal(a.gravado.length, 1);
+  assert.equal(a.gravado[0].aba, '_ATUALIZACAO_INTEGRADOR!A3:C3');
+  const [nome, hora, imp] = a.gravado[0].valores[0];
+  assert.equal(nome, LINHA_CONTROLE);
+  assert.equal(hora, '2026-12-12T18:38:56-03:00');
+  assert.equal(a.r.gerado.br, '12/12/2026, 18:38');
+  // dados iguais: mantém a hora guardada, mesmo com o Drive mais novo, e não grava nada
+  const b = await carregarComControle([LINHA_CONTROLE, '2026-12-12T08:05:11-03:00', imp], '2026-12-12T23:00:00Z');
+  assert.equal(b.gravado.length, 0);
+  assert.equal(b.r.gerado.br, '12/12/2026, 08:05');
+  // marcação inicial feita à mão (hora sem impressão): guarda a impressão e mantém a hora
+  const c = await carregarComControle([LINHA_CONTROLE, '2026-12-12T08:05:11-03:00'], drive);
+  assert.deepEqual(c.gravado[0].valores[0], [LINHA_CONTROLE, '2026-12-12T08:05:11-03:00', imp]);
+  assert.equal(c.r.gerado.br, '12/12/2026, 08:05');
+  // dados diferentes (impressão antiga): nova hora = modificação do arquivo agora
+  const d = await carregarComControle([LINHA_CONTROLE, '2026-12-11T08:00:00-03:00', 'impressao-antiga'], drive);
+  assert.equal(d.gravado[0].aba, '_ATUALIZACAO_INTEGRADOR!A3:C3');
+  assert.equal(d.gravado[0].valores[0][1], '2026-12-12T18:38:56-03:00');
+  assert.equal(d.r.gerado.br, '12/12/2026, 18:38');
 });

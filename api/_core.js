@@ -555,6 +555,50 @@ async function modificadoEmDrive(saJson, sheetId) {
   } catch (_) { return ""; }
 }
 
+// "Atualizado em" = última vez que os DADOS das abas SGA (A:AF) e INTEGRAÇÃO (A:S) mudaram — as colunas que o
+// integrador grava. O Drive só sabe a modificação do arquivo inteiro (qualquer aba, qualquer pessoa), então o
+// painel guarda uma impressão digital dessas duas abas na linha "SGA + INTEGRAÇÃO" da aba _ATUALIZACAO_INTEGRADOR
+// (A = nome, B = hora, C = impressão). Quando a impressão muda, grava como hora a modificação do arquivo naquele
+// momento (Drive), que é quando os dados foram gravados. Edições em outras abas não mexem nessa hora.
+export const LINHA_CONTROLE = "SGA + INTEGRAÇÃO";
+export function impressaoDados(sga, integracao) {
+  const h = crypto.createHash("sha256");
+  const parte = (tabela, n) => {
+    for (const l of tabela || []) {
+      const x = (l || []).slice(0, n).map((v) => String(v ?? ""));
+      while (x.length && x[x.length - 1] === "") x.pop();   // a API corta células vazias do fim da linha
+      h.update(JSON.stringify(x) + "\n");
+    }
+  };
+  parte(sga, 32);          // SGA A:AF
+  h.update("|INTEGRAÇÃO|\n");
+  parte(integracao, 19);   // INTEGRAÇÃO A:S (T em diante são fórmulas que dependem de outras abas)
+  return h.digest("hex").slice(0, 32);
+}
+// hora com o fuso de Brasília (sem horário de verão desde 2019), como a linha "SGA" da mesma aba
+const isoBrasilia = (d) => new Date(d.valueOf() - 3 * 3600e3).toISOString().slice(0, 19) + "-03:00";
+async function horaDadosSgaIntegracao({ saJson, sheetSinistro, atualizacao, sga, integracao, modificadoDrive }) {
+  if (!(sga.length > 1 && integracao.length > 1)) return "";   // leitura incompleta (integrador gravando?): não mexe
+  const imp = impressaoDados(sga, integracao);
+  const i = atualizacao.findIndex((l) => norm(l && l[0]) === norm(LINHA_CONTROLE));
+  const hora = i >= 0 ? trim(atualizacao[i][1]) : "", salva = i >= 0 ? trim(atualizacao[i][2]) : "";
+  if (hora && salva === imp) return hora;                    // dados iguais: mantém a hora gravada
+  // impressão nova. Hora já preenchida sem impressão (marcação inicial feita à mão) = só registra a impressão.
+  const nova = hora && !salva ? hora : isoBrasilia(modificadoDrive ? new Date(modificadoDrive) : new Date());
+  const linha = i >= 0 ? i + 1 : atualizacao.length + 1;
+  try {
+    const t = await obterToken(saJson, "https://www.googleapis.com/auth/spreadsheets");
+    const rng = encodeURIComponent(`_ATUALIZACAO_INTEGRADOR!A${linha}:C${linha}`);
+    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetSinistro}/values/${rng}?valueInputOption=RAW`, {
+      method: "PUT", headers: { authorization: "Bearer " + t, "content-type": "application/json" },
+      body: JSON.stringify({ values: [[LINHA_CONTROLE, nova, imp]] }),
+    });
+    const j = await r.json();
+    if (j && j.error) return "";
+  } catch (_) { return ""; }
+  return nova;
+}
+
 export async function carregarTudo(cfg) {
   const { saJson, sheetSinistro, sheetReguladores, sheetConsultores } = cfg;
   const token = await obterToken(saJson);
@@ -566,7 +610,7 @@ export async function carregarTudo(cfg) {
     sheetReguladores ? lerAba(token, sheetReguladores, "REGULADORES").catch(() => []) : Promise.resolve([]),
     lerAba(token, sheetSinistro, "OFICINAS").catch(() => []),
     lerAba(token, sheetSinistro, "SGA!A:AF"),
-    lerAba(token, sheetSinistro, "_ATUALIZACAO_INTEGRADOR!A1:B2").catch(() => []),
+    lerAba(token, sheetSinistro, "_ATUALIZACAO_INTEGRADOR!A1:C20").catch(() => []),
     sheetConsultores ? lerAba(token, sheetConsultores, "CONSULTORES TEC.") : Promise.resolve([]),
     lerAba(token, sheetSinistro, "INTEGRAÇÃO!A:AF").catch(() => []),
     lerAba(token, sheetSinistro, "TAREFAS!A:C").catch(() => []),
@@ -921,9 +965,12 @@ export async function carregarTudo(cfg) {
     oficinas,
     setores: setoresReais.length ? setoresReais : ["ANALISTAS", "VIDROS", "REGULADORES", "CONSULTORES"],
   };
-  // "Atualizado em" = última modificação da planilha (Drive). Se o Drive não respondeu, cai na
-  // célula ATUALIZADO_EM de _ATUALIZACAO_INTEGRADOR (que pode estar defasada se o integrador não regravou).
-  const registrado = trim(modificadoDrive) || trim(atualizacao[1]?.[1]);
+  // "Atualizado em" = última mudança nos dados de SGA e INTEGRAÇÃO (ver horaDadosSgaIntegracao). Se não deu para
+  // saber (leitura incompleta, sem permissão de escrita), cai na modificação da planilha (Drive) e, por último,
+  // na célula ATUALIZADO_EM da linha "SGA" de _ATUALIZACAO_INTEGRADOR.
+  const horaDados = await horaDadosSgaIntegracao({ saJson, sheetSinistro, atualizacao, sga, integracao, modificadoDrive });
+  const linhaSga = atualizacao.find((l) => norm(l && l[0]) === "SGA");
+  const registrado = trim(horaDados) || trim(modificadoDrive) || trim(linhaSga && linhaSga[1]);
   const dataRegistro = registrado ? new Date(registrado) : null;
   const gerado = dataRegistro && !Number.isNaN(dataRegistro.valueOf())
     ? { iso: dataRegistro.toISOString(), br: dataRegistro.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) }
