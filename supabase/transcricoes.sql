@@ -10,7 +10,7 @@ create table if not exists public.transcricoes (
 );
 alter table public.transcricoes enable row level security;
 revoke all on public.transcricoes from anon, authenticated;
-grant select, insert on public.transcricoes to service_role;
+grant select, insert, update on public.transcricoes to service_role;   -- update: edição da transcrição pelo painel
 grant usage, select on sequence public.transcricoes_id_seq to service_role;
 create index if not exists transcricoes_usuario_criado_em_idx on public.transcricoes (usuario, criado_em desc);
 create index if not exists transcricoes_criado_em_idx on public.transcricoes (criado_em desc);

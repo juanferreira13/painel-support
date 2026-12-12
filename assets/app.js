@@ -1443,6 +1443,15 @@
       { rot: "UF", key: "uf" }, { rot: "Segmento", key: "segmento" }, { rot: "Site", key: "site" },
       { rot: "Consultor técnico", key: "consultor" }, { rot: "Processos vinculados", key: "quantidade" }, { rot: "Situação", key: "situacao" },
     ];
+    // PDF: colunas de contato e endereço. Sem nome fantasia, repete a razão social; o site vira o link "Acessar".
+    const texto = (k) => (o) => (o[k] == null ? "" : String(o[k]));
+    const linkSite = (v) => { v = String(v || "").trim(); return /^(https?:\/\/)?[^\s/]+\.[^\s]+$/i.test(v) ? (/^https?:/i.test(v) ? v : "https://" + v) : ""; };
+    const PDF_COLS = [
+      ["Nome fantasia", (o) => String(o.fantasia || o.nome || "")], ["CNPJ/CPF", texto("cnpj")], ["Telefone", texto("telefone")],
+      ["CEP", texto("cep")], ["Logradouro", texto("logradouro")], ["Nº", texto("numero")], ["Complemento", texto("complemento")],
+      ["Bairro", texto("bairro")], ["Cidade", texto("cidade")], ["UF", texto("uf")],
+      ["Site", (o) => { const u = linkSite(o.site); return u ? { texto: "Acessar", link: u } : texto("site")(o); }],
+    ];
     // Nome fantasia pode faltar: a razão social já é usada como nome de exibição.
     const CAMPOS_FALTANTES = COLS.filter((c) => !["nome", "fantasia", "complemento", "quantidade"].includes(c.key));
     const falta = (o, chave) => !String(o[chave] || "").trim();
@@ -1535,7 +1544,6 @@
       recomporFacetas();
       const linhas = filtrar();
       const ufs = new Set(linhas.map((o) => o.uf).filter(Boolean));
-      const cons = new Set(linhas.map((o) => o.consultor).filter(Boolean));
       const ativas = linhas.filter((o) => GS.norm(o.situacao).indexOf("ATIV") === 0).length;
       const semConsultor = linhas.filter((o) => falta(o, "consultor")).length;
       const avisoConsultor = indicadorFixo("Sem consultor técnico", nf.format(semConsultor), "clique para ver oficinas", "info", "var(--aviso)");
@@ -1552,7 +1560,6 @@
         indicadorFixo("Oficinas", nf.format(linhas.length), "no cadastro", "oficina"),
         indicadorFixo("Ativas", nf.format(ativas), pct(ativas, linhas.length) + " do total", "concluido", "var(--bom)"),
         indicadorFixo("Estados", nf.format(ufs.size), "UFs atendidas", "info"),
-        indicadorFixo("Consultores", nf.format(cons.size), "responsáveis", "consultores"),
         botaoConsultor,
       );
       const sinal = estado.desc ? -1 : 1;
@@ -1608,10 +1615,10 @@
       for (const s of listaCard.querySelectorAll(".lista-sub")) s.textContent = `${nf.format(ord.length)} de ${nf.format(todas.length)} oficinas, conforme os filtros.`;
       exportar.onclick = () => GS.exportarCsv("oficinas.csv", COLS.map((c) => c.rot), ord.map((o) => COLS.map((c) => o[c.key] == null ? "" : o[c.key])));
       exp.pdf.onclick = () => GS.exportarPdf("oficinas.pdf", {
-        titulo: "Rede de oficinas", subtitulo: "Cadastro das oficinas. Fonte: aba OFICINAS do gerencial.",
+        titulo: "Rede de oficinas", subtitulo: `${nf.format(ord.length)} oficina(s). Fonte: aba OFICINAS do gerencial.`,
         filtros: resumoFiltros(estado, estado.faltante ? ["Informação faltante: " + filtroFaltante.selectedOptions[0].textContent] : []),
-        indicadores: GS.lerIndicadores(resumo),
-        cabecalho: COLS.map((c) => c.rot), linhas: ord.map((o) => COLS.map((c) => (o[c.key] == null ? "" : String(o[c.key])))),
+        indicadores: [],   // PDF sem os cartões
+        cabecalho: PDF_COLS.map((c) => c[0]), linhas: ord.map((o) => PDF_COLS.map((c) => c[1](o))),
       });
     }
 

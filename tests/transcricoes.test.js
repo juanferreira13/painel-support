@@ -71,3 +71,39 @@ test('tenta outro modelo quando Gemini responde indisponível e salva uma única
     assert.equal(res.statusCode, 201); assert.equal(tentativas, 2); assert.equal(gravacoes, 1);
   } finally { process.env = env; globalThis.fetch = fetchOriginal; console.error = errorOriginal; }
 });
+
+test('edição: a pessoa só altera a própria transcrição e o registro guarda quem editou', async () => {
+  const env = { ...process.env }, fetchOriginal = globalThis.fetch;
+  Object.assign(process.env, { VIEW_USERS: JSON.stringify({ ana: { senha:'senha', papel:'analistas' } }), SUPABASE_URL:'https://exemplo.supabase.co', SUPABASE_SECRET_KEY:'sb_secret_falsa' });
+  const pedidos = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = new URL(url); pedidos.push({ u, metodo: opts.method || 'GET', corpo: opts.body && JSON.parse(opts.body) });
+    if ((opts.method || 'GET') === 'GET') return { ok: true, json: async () => [{ id: 7, metadados: { duracao: '0:48' } }] };
+    return { ok: true, json: async () => [{ id: 7, ...JSON.parse(opts.body) }] };
+  };
+  try {
+    const res = responder();
+    await handler({ method:'PATCH', headers:{ authorization:basic('ana'), 'content-type':'application/json' },
+      body:{ id: 7, texto: ' Texto corrigido ', referencia: 'P1', metadados: { nome: 'José', envolvido: 'Associado', data: '2026-10-07', editado_por: 'outra' } } }, res);
+    assert.equal(res.statusCode, 200);
+    const patch = pedidos.find((p) => p.metodo === 'PATCH');
+    assert.equal(patch.u.searchParams.get('id'), 'eq.7'); assert.equal(patch.u.searchParams.get('usuario'), 'eq.ana');
+    assert.equal(patch.corpo.texto, 'Texto corrigido'); assert.equal(patch.corpo.metadados.editado_por, 'ana');
+    assert.equal(patch.corpo.metadados.duracao, '0:48'); assert.equal(Object.hasOwn(patch.corpo, 'usuario'), false);
+    const vazio = responder();
+    await handler({ method:'PATCH', headers:{ authorization:basic('ana'), 'content-type':'application/json' }, body:{ id: 7, texto: '  ' } }, vazio);
+    assert.equal(vazio.statusCode, 400);
+  } finally { process.env = env; globalThis.fetch = fetchOriginal; }
+});
+
+test('edição de transcrição de outra pessoa (ou inexistente) responde não encontrada', async () => {
+  const env = { ...process.env }, fetchOriginal = globalThis.fetch;
+  Object.assign(process.env, { VIEW_USERS: JSON.stringify({ ana: { senha:'senha', papel:'analistas' } }), SUPABASE_URL:'https://exemplo.supabase.co', SUPABASE_SECRET_KEY:'sb_secret_falsa' });
+  let gravou = false;
+  globalThis.fetch = async (url, opts = {}) => { if (opts.method === 'PATCH') gravou = true; return { ok: true, json: async () => [] }; };
+  try {
+    const res = responder();
+    await handler({ method:'PATCH', headers:{ authorization:basic('ana'), 'content-type':'application/json' }, body:{ id: 9, texto: 'x' } }, res);
+    assert.equal(res.statusCode, 404); assert.equal(gravou, false);
+  } finally { process.env = env; globalThis.fetch = fetchOriginal; }
+});

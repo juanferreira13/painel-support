@@ -138,6 +138,9 @@ a.cartao-nav .tags span { font-size: 10.5px; letter-spacing: .4px; text-transfor
 
 /* ----------------------------------------------------------------- filtros */
 .filtros { background: var(--superficie); border-bottom: 1px solid var(--linha); }
+/* filtros congelados: a barra fica visível logo abaixo do topo enquanto a página rola */
+.filtros { position: sticky; top: var(--altura-topo, 55px); z-index: 15; box-shadow: 0 10px 14px -14px rgba(55, 52, 53, .45); }
+@media (max-width: 760px), (max-height: 520px) { .filtros { position: static; box-shadow: none; } }
 .filtros .largura { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; padding-top: 14px; padding-bottom: 14px; }
 .campo { display: flex; flex-direction: column; gap: 3px; font-size: 11px; letter-spacing: .6px; text-transform: uppercase; color: var(--mudo); }
 .campo select, .campo input { font: 400 13px var(--fonte); color: var(--tinta); background: #fff; border: 1px solid var(--eixo);
@@ -214,6 +217,10 @@ svg.grafico g.mes:focus .alvo { stroke: var(--verde-600); stroke-width: 1; }
 
 /* matriz de calor */
 .rolagem { overflow-x: auto; }
+/* barra de rolagem espelhada acima das tabelas largas (base.js) */
+.rolagem-topo { overflow-x: auto; overflow-y: hidden; height: 14px; margin: 0 0 4px; }
+.rolagem-topo > div { height: 1px; }
+.rolagem-topo[hidden] { display: none; }
 table { border-collapse: collapse; width: 100%; }
 table.matriz { font-size: 12px; font-variant-numeric: tabular-nums; border-collapse: separate; border-spacing: 2px; }
 table.matriz th { font-weight: 500; color: var(--tinta-2); text-align: right; padding: 4px 8px; white-space: nowrap; }
@@ -428,3 +435,8 @@ footer.rodape b { color: #fff; font-weight: 600; }
 .formulario-transcricao .campo { display: grid; gap: .35rem; }
 .formulario-transcricao input, .formulario-transcricao select { width: 100%; min-height: 2.6rem; padding: .55rem; border: 1px solid #b9c5a7; border-radius: .4rem; font: inherit; }
 .formulario-transcricao .botao { justify-self: start; }
+.formulario-transcricao textarea { width: 100%; min-height: 14rem; padding: .6rem; border: 1px solid #b9c5a7; border-radius: .4rem; font: inherit; line-height: 1.55; resize: vertical; box-sizing: border-box; }
+.formulario-transcricao.edicao { margin: .75rem 0; padding: 14px; background: var(--plano); border-radius: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.formulario-transcricao.edicao .largo { grid-column: 1 / -1; }
+.acoes-transcricao { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.transcricao-editada { font-size: 12px; color: var(--mudo); }
