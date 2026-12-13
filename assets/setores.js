@@ -186,7 +186,7 @@
       pessoaCampo: "consultorTecnico",
       dataCampo: "dataEvento",   // filtro de período dos consultores = DATA EVENTO (coluna AA do SGA)
       temOficinas: true,
-      graficosOcultos: ["especiais", "situacao", "evento", "cobertura"],   // sem status exclusivos, por status, por evento e por tipo de evento
+      graficosOcultos: ["especiais", "situacao", "evento", "cobertura", "matriz"],   // sem status exclusivos, por status, por evento, por tipo de evento e status SIGA × SGA
       matrizLarga: true,
       indicadoresOcultos: ["SEM TAREFA", "soDivergente"],   // sem os cards "Sem tarefa SIGA" e "Status divergente"
       colsPessoaOcultas: ["Concluídos", "Sem tarefa SIGA"],   // tabela por consultor

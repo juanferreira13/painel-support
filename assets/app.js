@@ -1121,7 +1121,7 @@
       if (!oculto("cobertura")) cards.cobertura = cartao("cinco", "Por tipo de evento", "Associado, terceiro ou patrimonial. Clique para filtrar.");
       if (cfg.porTarefa) cards.tarefaG = cartao("cinco", "Por tarefa", "Processos em cada tarefa. Clique para filtrar.");
       else cards.cidade = cartao("cinco", "Por cidade", "Principais cidades dos processos. Clique para filtrar.");
-      cards.matriz = cartao(cfg.matrizLarga ? "" : "sete", "Status no SIGA × status no SGA", "Cruzamento dos status. Em branco no SIGA indica ausência de status na fonte; clique numa célula para filtrar.");
+      if (!oculto("matriz")) cards.matriz = cartao(cfg.matrizLarga ? "" : "sete", "Status no SIGA × status no SGA", "Cruzamento dos status. Em branco no SIGA indica ausência de status na fonte; clique numa célula para filtrar.");
       if (cfg.matrizTarefaPessoa) cards.tarefaPessoa = cartao("", "Tarefas × " + cfg.rotulo.toLowerCase(),
         "Processos com tarefa no SIGA: cada linha é uma tarefa e cada coluna um " + singular(cfg).toLowerCase() + ". Clique numa célula para filtrar.");
       grade.append(...[cards.evento, cards.cobertura, (cfg.porTarefa ? cards.tarefaG : cards.cidade), cards.tarefaPessoa, cards.matriz].filter(Boolean).map((c) => c.c));
