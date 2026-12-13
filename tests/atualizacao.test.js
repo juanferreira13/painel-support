@@ -7,7 +7,9 @@ test('atualização lê alterações do Sheets, ignora overlay antigo e conserva
   let nome = 'Primeiro', falhar = false, chamadas = 0;
   const GS = { isoDia: () => '2026-01-01', dataBr: () => '01/01/2026', diasEntre: () => 0, norm: (v) => String(v || '').toUpperCase() };
   const context = { window: { GS }, localStorage: { getItem: () => JSON.stringify({ P1: { nome: 'Valor antigo local' } }) },
-    fetch: async () => {
+    fetch: async (url) => {
+      // histórico do SGA (base de ~21 mil): baixado à parte e guardado até os dados mudarem
+      if (String(url).includes('historico')) return { ok: true, json: async () => ({ historico: { campos: [], linhas: [] } }) };
       chamadas++;
       if (falhar) throw new Error('offline');
       return { ok: true, json: async () => ({ processos: [{ protocoloSiga: 'P1', nome, setor: 'ANALISTAS' }], listas: {} }) };

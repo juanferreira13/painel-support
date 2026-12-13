@@ -293,7 +293,12 @@
     atualizar: () => garantirFonte(true),
     async carregar(chave) {
       const live = await garantirFonte();
-      const filtro = GRUPOS[chave] || (() => true);
+      // Base do SGA (~21 mil): quem pode ver o Sinistro vê a MESMA base (aba SGA inteira + processos do SIGA) em
+      // todos os dashboards; cada setor só muda os gráficos e filtros. Quem só tem acesso a um setor continua
+      // vendo só os processos do próprio setor (o servidor não manda o resto).
+      const podeSinistro = !GS.PERMITIDOS || GS.PERMITIDOS.includes("sinistro");
+      const baseSga = !!live && podeSinistro && ["sinistro", "analistas", "reguladores", "consultores"].includes(chave);
+      const filtro = baseSga ? GRUPOS.sinistro : (GRUPOS[chave] || (() => true));
       const overlay = live ? {} : lerOverlay();
       const fonte = live ? live.processos : BASE;
       const processos = fonte.filter(filtro).map((p) => aplicarOverlay(Object.assign({}, p), overlay));
@@ -303,11 +308,11 @@
       // Sinistro = a aba SGA inteira: processos do painel + histórico do SGA. Os cancelados/arquivados já
       // vêm no histórico, então o statusExtra (fechados só para os gráficos de status) sai para não contar 2x.
       let historico = false;
-      if (chave === "sinistro" && live) {
+      if (baseSga) {
         const hist = await garantirHistorico();
         if (hist && hist.length) { processos.push(...hist); statusExtra = []; historico = true; }
       }
-      return { chave, processos, statusExtra, historico, gerado: GS.GERADO, fonte: GS.FONTE, listas: GS.DB.listas,
+      return { chave, processos, statusExtra, historico, baseSga, gerado: GS.GERADO, fonte: GS.FONTE, listas: GS.DB.listas,
                analises: live ? live.analises : [], vistorias: live ? live.vistorias : [] };
     },
     // Grava o preenchimento. Ao vivo: POST /api/salvar (grava a Data da Vistoria

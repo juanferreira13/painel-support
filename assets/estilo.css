@@ -279,6 +279,21 @@ table.lista td.fixo { white-space: nowrap; }
 table.lista tbody tr:hover { background: #fafbf5; }
 .difere { font-weight: 600; } .difere::before { content: "≠ "; color: var(--tinta-2); font-weight: 400; }
 .difere-oficina { color: #a51620; font-weight: 700; }
+/* pulos na sequência de protocolos (analistas: ONLINE/NOTIFICADO) */
+.selo-pulo { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+  white-space: nowrap; background: #fff4d6; color: #7a5200; border: 1px solid #f3d38a; cursor: help; }
+.selo-pulo.forte { background: #fde3e3; color: #a51620; border-color: #f0b4b4; }
+tr.linha-quebra > td { background: #fff1f1; }
+.pulos-alerta { margin: 10px 0; padding: 12px 14px; border-radius: 10px; background: #fde3e3; border: 1px solid #f0b4b4; color: #7d1018; }
+.pulos-alerta b { display: block; margin-bottom: 8px; }
+.pulos-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.pulos-chip { font: inherit; font-size: 13px; font-weight: 600; padding: 5px 11px; border-radius: 999px; border: 1px solid #e59a9a;
+  background: #fff; color: #a51620; cursor: pointer; }
+.pulos-chip:hover, .pulos-chip:focus-visible { background: #fff6f6; outline: 2px solid #a51620; outline-offset: 1px; }
+.pulos-ok { margin: 8px 0; color: var(--tinta-2); font-size: 13px; }
+.pulos-todos { margin-top: 8px; }
+.pulos-todos summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 4px 0; }
+.pulos-todos tr[role="button"] { cursor: pointer; }
 .difere-oficina::before { content: "⚠ "; }
 .selo { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12.5px; font-weight: 500; color: var(--tinta); }
 .selo svg { flex: none; }

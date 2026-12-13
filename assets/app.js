@@ -98,6 +98,38 @@
     return v === null || v === undefined ? "" : v;
   }
   const statusNorm = (v) => GS.semAcento(v).trim().replace(/\s+/g, " ");
+  // Protocolo do SGA = ano (4 dígitos) + número sequencial, que continua de um ano para o outro
+  // (ex.: 20239806 -> 202410064). A ordem e os pulos usam o número sequencial.
+  const partesProtocolo = (v) => { const m = String(v == null ? "" : v).trim().match(/^(\d{4})(\d+)$/); return m ? { ano: m[1], seq: Number(m[2]) } : null; };
+  const STATUS_FILA = ["ONLINE", "NOTIFICADO"];
+  // Pulos na sequência dos protocolos em ONLINE/NOTIFICADO (todos os da base, sem os outros filtros).
+  // Para cada protocolo da fila que vem depois de um "buraco", diz quantos números ficaram entre ele e o
+  // anterior e, com a base do SGA inteira, quantos desses números estão no SGA (em outro status) e quantos
+  // não aparecem no SGA. Quebra = nenhum número do buraco está no SGA (a sequência pulou sem explicação).
+  function calcularPulos(processos, baseCompleta) {
+    const fila = new Map(), noSga = new Set();
+    for (const p of processos) {
+      const pr = partesProtocolo(p.protocoloSga); if (!pr) continue;
+      noSga.add(pr.seq);
+      if (STATUS_FILA.includes(statusNorm(p.statusSga)) && !fila.has(pr.seq)) fila.set(pr.seq, { protocolo: String(p.protocoloSga).trim(), ano: pr.ano });
+    }
+    const seqs = [...fila.keys()].sort((a, b) => a - b), pulos = new Map();
+    for (let i = 1; i < seqs.length; i++) {
+      const a = seqs[i - 1], b = seqs[i];
+      if (b - a <= 1) continue;
+      const antes = fila.get(a), depois = fila.get(b);
+      let fora = 0; const foraEx = [];
+      if (baseCompleta) for (let s = a + 1; s < b; s++) if (!noSga.has(s)) { fora++; if (foraEx.length < 5) foraEx.push(antes.ano === depois.ano ? antes.ano + s : "nº " + s); }
+      const faltam = b - a - 1;
+      pulos.set(depois.protocolo, { anterior: antes.protocolo, protocolo: depois.protocolo, faltam, fora, foraEx, quebra: baseCompleta && fora === faltam });
+    }
+    return { pulos, fila: seqs.length, baseCompleta };
+  }
+  const textoPulo = (u) => !u.baseCompleta
+    ? `${nf.format(u.faltam)} protocolo(s) entre ${u.anterior} e ${u.protocolo}`
+    : u.quebra
+      ? `Falta${u.faltam > 1 ? "m" : ""} ${u.foraEx.join(", ")}${u.faltam > u.foraEx.length ? "…" : ""} entre ${u.anterior} e ${u.protocolo}: não está no SGA`
+      : `${nf.format(u.faltam)} protocolo(s) entre ${u.anterior} e ${u.protocolo}: ${nf.format(u.faltam - u.fora)} no SGA em outro status${u.fora ? `, ${nf.format(u.fora)} não está(ão) no SGA` : ""}`;
   // Equivalências SIGA×SGA só para COMPARAÇÃO (não muda o rótulo exibido nos gráficos): o SGA detalha
   // CANCELADO/ARQUIVADO em CONSIDERAR/DESCONSIDERAR, que no SIGA são apenas CANCELADO/ARQUIVADO —
   // colapsa para não acusar divergência de status indevida.
@@ -300,7 +332,7 @@
   /* lista de processos: tabela ordenável e paginada */
   function listaProcessos(corpo, processos, cfg, estado, aoEditar) {
     const COLS = cfg.colunas;
-    estado.lista = estado.lista || { ordem: cfg.ordemPadrao || "diasAberto", desc: true, pagina: 0, porPagina: 20 };
+    estado.lista = estado.lista || { ordem: cfg.ordemPadrao || "diasAberto", desc: !cfg.ordemCrescente, pagina: 0, porPagina: 20 };
     const L = estado.lista;
     if (![10, 20, 40, 100].includes(Number(L.porPagina))) L.porPagina = 20;
     const tabelaWrap = el("div", { class: "rolagem" });
@@ -337,6 +369,10 @@
     function ordenadas() {
       const sinal = L.desc ? -1 : 1;
       const get = (p) => (L.ordem === "analistaEff" || L.ordem === "consultorEff") ? pessoaDe(p, cfg) : p[L.ordem];
+      if (L.ordem === "protocoloSga") {   // pela sequência do SGA (o ano na frente muda o tamanho do número)
+        const seq = (p) => { const pr = partesProtocolo(p.protocoloSga); return pr ? pr.seq : Infinity; };
+        return [...processos].sort((a, b) => sinal * (seq(a) - seq(b) || String(a.protocoloSga || "").localeCompare(String(b.protocoloSga || ""))));
+      }
       return [...processos].sort((a, b) => {
         const x = get(a), y = get(b);
         if (typeof x === "number" || typeof y === "number") return sinal * ((x ?? -1) - (y ?? -1));
@@ -349,10 +385,11 @@
       L.pagina = Math.min(Math.max(0, L.pagina), paginas - 1);
       const inicio = L.pagina * L.porPagina, pagina = ord.slice(inicio, inicio + L.porPagina);
       tbody.replaceChildren(...pagina.map((p) => {
-        const tr = el("tr");
+        const pulo = estado._pulos && estado._pulos.pulos.get(String(p.protocoloSga || "").trim());
+        const tr = el("tr", pulo && pulo.quebra ? { class: "linha-quebra" } : null);
         for (const col of COLS) {
           const td = el("td", col.classe ? { class: col.classe } : null);
-          if (col.editavel) {
+          if (col.editavel && p.protocoloSiga && !p._historico) {   // registro só do SGA não tem onde gravar
             const inp = el("input", { type: col.tipo === "data" ? "date" : "text", class: "edit-cel", value: p[col.key] == null ? "" : p[col.key] });
             inp.addEventListener("change", async () => {
               inp.classList.remove("salvo", "erro"); inp.disabled = true;
@@ -368,6 +405,10 @@
               td.append(el("span", { class: "difere-oficina", title: "Nome fantasia diferente entre SIGA e SGA" }, val));
             else if (col.difere && divergente(p) && val) td.append(el("span", { class: "difere", title: "Diferente do status no SIGA" }, val));
             else td.textContent = val === "" ? "—" : val;
+            if (pulo && col.key === "protocoloSga") {
+              td.append(el("span", { class: "selo-pulo" + (pulo.quebra ? " forte" : ""), title: textoPulo({ ...pulo, baseCompleta: estado._pulos.baseCompleta }) },
+                pulo.quebra ? `⚠ falta ${pulo.foraEx[0]}${pulo.faltam > 1 ? " +" + (pulo.faltam - 1) : ""}` : `↑ pulo de ${nf.format(pulo.faltam)}`));
+            }
           }
           tr.append(td);
         }
@@ -677,7 +718,7 @@
     estado._recomporCidades = atualizarDinamicos;   // sincFiltros e mudanças de UF/período recompõem tudo
     // Recompõe as opções de cada filtro pelo que sobra com os OUTROS filtros aplicados. Não tira nada da
     // seleção (o que já foi marcado continua marcado, mesmo sem processos). Chamado a cada atualização da tela.
-    const semEste = (id) => aplicarFiltros(dados.processos, cfg, dados, Object.assign({}, estado, { [id]: [] }));
+    const semEste = (id) => aplicarFiltros(dados.processos, cfg, dados, Object.assign({}, estado, { [id]: [] }, id === "fsga" ? { _comExclusivos: true } : null));
     estado._recomporFacetas = () => {
       const recompor = (id, paresFn) => {
         if (!estado._multi[id]) return;
@@ -700,7 +741,11 @@
     } else {
       const listaPessoas = dados.listas[cfg.pessoas] || [];
       const pessoasPresentes = () => new Set(noPeriodo().map((p) => norm(pessoaDe(p, cfg))));
-      const paresPessoa = () => { const pres = pessoasPresentes(); return [["", "Todos"], ...listaPessoas.filter((nm) => pres.has(norm(nm))).map((p) => [p, p])]; };
+      const paresPessoa = () => {
+        // base do SGA: todas as pessoas que aparecem nos processos (inclui o "(sem ...)")
+        if (dados.baseSga) return [["", "Todos"], ...[...new Set(noPeriodo().map((p) => pessoaDe(p, cfg)))].sort(ordPt).map((n) => [n, n])];
+        const pres = pessoasPresentes(); return [["", "Todos"], ...listaPessoas.filter((nm) => pres.has(norm(nm))).map((p) => [p, p])];
+      };
       multiDin("pessoa", cfg.rotuloPessoa || cfg.rotulo.replace(/e?s$/, ""), paresPessoa, estado.pessoa);
       if (cfg.modelo === "pendencia") {
         // Situação/Pendência saíram da barra: Situação não existe ao vivo e Pendência
@@ -714,7 +759,10 @@
       } else if (cfg.modelo === "regulacao") {
         const listaRegAna = dados.listas.reguladoresAnalistas || [];
         const regAnaPresentes = () => new Set(noPeriodo().map((p) => norm(p.reguladorAnalista)));
-        const paresRegAna = () => { const pres = regAnaPresentes(); return [["", "Todos"], ...listaRegAna.filter((nm) => pres.has(norm(nm))).map((p) => [p, p])]; };
+        const paresRegAna = () => {
+          if (dados.baseSga) return [["", "Todos"], ...[...new Set(noPeriodo().map((p) => norm(p.reguladorAnalista)).filter(Boolean))].sort(ordPt).map((n) => [n, n])];
+          const pres = regAnaPresentes(); return [["", "Todos"], ...listaRegAna.filter((nm) => pres.has(norm(nm))).map((p) => [p, p])];
+        };
         multiDin("reguladorAnalista", "Reg. analista", paresRegAna, estado.reguladorAnalista);
         multiDin("fsiga", "Status SIGA", () => [["*", "Todos"], ...distintoPer("statusSiga").map((s) => [s, s])], estado.fsiga);
         multiDin("fsga", "Status SGA", () => [["*", "Todos"], ...distintosPer("statusSga").map((s) => [s, s === "" ? "(não preenchido)" : s])], estado.fsga);
@@ -797,13 +845,14 @@
       .filter((r) => r.data.slice(0, 7) === estado.analiseFiltro.mes && r.pessoa === estado.analiseFiltro.pessoa &&
         (!estado.dataDe || r.data >= estado.dataDe) && (!estado.dataAte || r.data <= estado.dataAte))
       .map((r) => norm(r.protocolo))) : null;
+    // Com a base do SGA (Sinistro e quem vê o Sinistro) nada fica de fora sem filtro.
+    const excluiExclusivos = cfg.modelo !== "geral" && !(dados && dados.baseSga) && !estado._comExclusivos;
     return processos.filter((p) => {
       if (analiseProtocolos && !analiseProtocolos.has(norm(p.protocoloSiga))) return false;
-      // Status exclusivos do SGA: nos setores ficam fora por padrão e só aparecem quando o card
-      // "Status exclusivos do SGA" é clicado (estado.fexcl = EXCLUIR/ONLINE/NOTIFICADO). No Sinistro
-      // (visão geral = aba SGA inteira) nada fica de fora sem filtro: o card só isola esses processos.
+      // Status exclusivos do SGA (EXCLUIR/ONLINE/NOTIFICADO): sem a base do SGA ficam fora por padrão e entram
+      // quando o card "Status exclusivos do SGA" é clicado (estado.fexcl) ou quando escolhidos no Status SGA.
       if (estado.fexcl) { if (statusExclusivoDe(p) !== estado.fexcl) return false; }
-      else if (cfg.modelo !== "geral" && ehStatusExclusivo(p)) return false;
+      else if (excluiExclusivos && ehStatusExclusivo(p) && !(temFil(estado.fsga) && casa(estado.fsga, p.statusSga))) return false;
       if (cfg.modelo === "geral" && temFil(estado.setor) && !casa(estado.setor, p.setor)) return false;
       // filtros de atributo (multivalorados) — valem em qualquer dashboard (gráfico, matriz ou seleção)
       if (temFil(estado.fsiga) && !casa(estado.fsiga, p.statusSiga)) return false;
@@ -940,7 +989,7 @@
       }
       txt.append(chips);
     } else {
-      txt.append(el("b", null, `${nf.format(n)} ${plr} neste setor`),
+      txt.append(el("b", null, `${nf.format(n)} ${plr}${dados.baseSga ? "" : " neste setor"}`),
                  el("span", null, "Precisam de ação imediata — destaque para cobrança."));
     }
     esq.append(txt);
@@ -961,12 +1010,12 @@
     // BI do setor com soSetorProprio (reguladores): considera só os processos ainda no setor
     // próprio (pelo SETOR atual no SIGA). Os que já migraram pra outro setor saem das contas,
     // gráficos e do dropdown — continuam na planilha, mas fora do BI. Mantém vazio/TODOS (conservador).
-    const limitarSetor = (d) => cfg.soSetorProprio
+    const limitarSetor = (d) => cfg.soSetorProprio && !d.baseSga
       ? Object.assign({}, d, { processos: d.processos.filter((p) => { const s = norm(p.setorAtual || ""); return acompanhamentoDiretoria(p) || p._vistoriaAnalistas || !s || s.includes("REGULAD") || s === "TODOS"; }) })
       : d;
     dados = limitarSetor(dados);
     // Campos de filtro multivalorados (Onda 3): arrays — [] = sem filtro.
-    const estado = { pessoa: [], reguladorAnalista: [], regDim: "orcamentista", situacao: null, pend: "", statusRegulacao: "", busca: "", setor: [], fsiga: [], fsga: [],
+    const estado = { pessoa: [], reguladorAnalista: [], regDim: "orcamentista", situacao: null, pend: "", statusRegulacao: "", busca: "", setor: [], fsiga: [], fsga: (cfg.fsgaPadrao || []).slice(),
                      evento: [], cobertura: [], marca: [], modelo: [], uf: [], cidade: [], cooperativa: [], oficina: [], consultor: [], tarefa: [], competencia: [], motivoNeg: [], dataCampo: "dataComunicado", dataDe: "", dataAte: "",
                      soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false };
 
@@ -1002,7 +1051,7 @@
     const cards = {};
     {
       // Card universal: todo dashboard pode conferir (e isolar) os status exclusivos do SGA.
-      cards.especiais = cfg.modelo === "geral"
+      cards.especiais = cfg.modelo === "geral" || dados.baseSga
         ? cartao('cinco', 'Status exclusivos do SGA', 'EXCLUIR, ONLINE e NOTIFICADO (já contados nos demais gráficos e indicadores). Clique para ver só esses processos.')
         : cartao('cinco', 'Status exclusivos do SGA', 'EXCLUIR, ONLINE e NOTIFICADO ficam fora dos demais gráficos e indicadores. Clique para ver só esses processos.');
       grade.append(cards.especiais.c);
@@ -1081,16 +1130,26 @@
     const tituloWrap = el("div"); tituloWrap.append(el("h2", null, "Processos"), el("p", { class: "sub lista-sub" }));
     cabeca.append(tituloWrap, exp.grupo);
     listaCard.c.append(cabeca, listaCard.corpo);
+    if (cfg.pulosProtocolo) {
+      cards.pulos = cartao("", "Sequência de protocolos · ONLINE e NOTIFICADO",
+        "Protocolos do SGA em ONLINE e NOTIFICADO, em ordem. Quando a numeração pula, a lista marca o protocolo; quebra = o número que falta não está no SGA.");
+      grade.append(cards.pulos.c);
+    }
     if (cfg.modelo === "regulacao") grade.prepend(listaCard.c);
     else grade.append(listaCard.c);
+    let pulosDe = null;   // os pulos só mudam quando os dados mudam (não dependem dos filtros)
 
     function atualizar() {
       if (estado._recomporFacetas) estado._recomporFacetas();   // filtros interligados
       const tarefasDiretoria = new Set(["LAUDO DO COMITE", "ANALISAR PARECER DO COMITE"]);
       const acompanharDiretoria = chave === "reguladores" && (Array.isArray(estado.tarefa) ? estado.tarefa : [estado.tarefa]).some((t) => tarefasDiretoria.has(statusNorm(t)));
       // Tarefas do comitê (acompanhamento da Diretoria) ficam fora dos setores; o Sinistro mostra tudo.
-      const linhasTabela = aplicarFiltros(dados.processos, cfg, dados, estado).filter((p) => acompanharDiretoria || cfg.modelo === "geral" || !acompanhamentoDiretoria(p));
-      const linhas = chave === "reguladores" ? linhasTabela.filter((p) => !acompanhamentoDiretoria(p)) : linhasTabela;
+      const linhasTabela = aplicarFiltros(dados.processos, cfg, dados, estado).filter((p) => acompanharDiretoria || cfg.modelo === "geral" || dados.baseSga || !acompanhamentoDiretoria(p));
+      const linhas = chave === "reguladores" && !dados.baseSga ? linhasTabela.filter((p) => !acompanhamentoDiretoria(p)) : linhasTabela;
+      if (cfg.pulosProtocolo) {
+        if (!estado._pulos || pulosDe !== dados) { estado._pulos = calcularPulos(dados.processos, !!dados.baseSga); pulosDe = dados; }
+        desenharPulos(cards.pulos.corpo, estado._pulos, (prot) => { estado.busca = prot; if (estado._selects && estado._selects.busca) estado._selects.busca.value = prot; atualizar(); });
+      }
       // Fechados (cancelado/arquivado) só para o gráfico "Por status (SGA)" e a matriz SIGA×SGA: ficam num
       // array à parte (dados.statusExtra) e são mesclados APENAS nestes dois — nunca nos indicadores, na
       // lista ou na tabela por pessoa (que seguem com `linhas`, sem os fechados).
@@ -1116,8 +1175,8 @@
           else
             barrasPorCampo(cards.situacao.corpo, linhas, (p) => norm(p.situacao), [...dados.listas.situacoes, ""], (k) => { estado.situacao = estado.situacao === k ? null : k; sincFiltros(); atualizar(); }, estado, "situacao");
         }
-        const individuais = chave === 'analistas' ? linhas.filter((p) => !p._analistasSGA) : linhas;
-        tabelaPessoas(cards.pessoas.corpo, individuais, cfg, colsPessoaPend(dados, cfg), estado, (nome) => { alterna(estado.pessoa, nome); sincFiltros(); atualizar(); });
+        const individuais = chave === 'analistas' && !dados.baseSga ? linhas.filter((p) => !p._analistasSGA) : linhas;
+        tabelaPessoas(cards.pessoas.corpo, individuais, cfg, colsPessoaPend(dados, cfg, dados.baseSga ? individuais : null), estado, (nome) => { alterna(estado.pessoa, nome); sincFiltros(); atualizar(); });
         const togFil = (chave) => (k) => { alterna(estado[chave], k); sincFiltros(); atualizar(); };
         if (cards.tarefaG) barrasPorCampo(cards.tarefaG.corpo, linhas, (p) => p.tarefa || "", null, togFil("tarefa"), estado, "tarefa", 12);
         if (cards.evento) barrasPorCampo(cards.evento.corpo, linhas, (p) => p.evento || "", null, togFil("evento"), estado, "evento", 12);
@@ -1279,8 +1338,8 @@
     estado._totalIndicadores = linhas.length;
     if (cfg.pessoaCampo === 'analista') {
       const contagem = new Map();
-      for (const p of linhas.filter((p) => !p._analistasSGA)) { const s = norm(p.statusSga) || 'Não informado'; contagem.set(s, (contagem.get(s) || 0) + 1); }
-      const proprios = linhas.filter((p) => !p._analistasSGA);
+      const proprios = dados.baseSga ? linhas : linhas.filter((p) => !p._analistasSGA);
+      for (const p of proprios) { const s = norm(p.statusSga) || 'Não informado'; contagem.set(s, (contagem.get(s) || 0) + 1); }
       const alertas = [
         indicadorAlerta("semAnalista", "Sem analista", proprios.filter((p) => !norm(p.analista)), estado, atualizar, "info", "var(--serio)"),
         indicadorAlerta("soDivergente", "Status divergente", proprios.filter(divergente), estado, atualizar, "info", "var(--critico)"),
@@ -1377,10 +1436,49 @@
     }
     return itens;
   }
+  function desenharPulos(corpo, info, aoEscolher) {
+    const lista = [...info.pulos.values()];
+    const quebras = lista.filter((u) => u.quebra);
+    const partes = [el("p", { class: "sub" }, `${nf.format(info.fila)} protocolo(s) em ONLINE/NOTIFICADO · ${nf.format(lista.length)} pulo(s) na sequência` +
+      (info.baseCompleta ? ` · ${nf.format(quebras.length)} quebra(s)` : ""))];
+    if (quebras.length) {
+      const alerta = el("div", { class: "pulos-alerta", role: "alert" });
+      alerta.append(el("b", null, `⚠ ${quebras.length === 1 ? "1 quebra" : nf.format(quebras.length) + " quebras"} na sequência: protocolo que não está no SGA`));
+      const chips = el("div", { class: "pulos-chips" });
+      for (const u of quebras) {
+        const c = el("button", { type: "button", class: "pulos-chip", title: textoPulo({ ...u, baseCompleta: true }) + ". Clique para ver na lista." }, `${u.foraEx.join(", ")}${u.faltam > u.foraEx.length ? "…" : ""} · entre ${u.anterior} e ${u.protocolo}`);
+        aoAtivar(c, () => aoEscolher(u.protocolo));
+        chips.append(c);
+      }
+      alerta.append(chips);
+      partes.push(alerta);
+    } else if (info.baseCompleta && lista.length) {
+      partes.push(el("p", { class: "pulos-ok" }, "Nenhuma quebra: todo número que falta na sequência está no SGA em outro status (ou em parte)."));
+    }
+    if (lista.length) {
+      const det = el("details", { class: "pulos-todos" });
+      det.append(el("summary", null, `Ver todos os ${nf.format(lista.length)} pulos`));
+      const t = el("table", { class: "dados" });
+      const cab = el("tr");
+      for (const h of ["Protocolo anterior", "Protocolo", "Números entre eles", ...(info.baseCompleta ? ["No SGA (outro status)", "Não estão no SGA"] : [])]) cab.append(el("th", { scope: "col" }, h));
+      t.appendChild(el("thead")).append(cab);
+      const tb = t.appendChild(el("tbody"));
+      for (const u of lista.slice().reverse()) {   // mais recentes primeiro
+        const tr = el("tr", { tabindex: "0", role: "button", class: u.quebra ? "linha-quebra" : "", "aria-label": textoPulo({ ...u, baseCompleta: info.baseCompleta }) + ". Ver na lista" });
+        tr.append(el("td", null, u.anterior), el("td", null, u.protocolo), el("td", { class: "num" }, nf.format(u.faltam)));
+        if (info.baseCompleta) tr.append(el("td", { class: "num" }, nf.format(u.faltam - u.fora)), el("td", { class: "num" }, nf.format(u.fora)));
+        aoAtivar(tr, () => aoEscolher(u.protocolo));
+        tb.append(tr);
+      }
+      const rol = el("div", { class: "rolagem" }); rol.append(t); det.append(rol);
+      partes.push(det);
+    }
+    corpo.replaceChildren(...partes);
+  }
   const singular = (cfg) => cfg.rotulo.replace(/e?s$/, "");
-  function colsPessoaPend(dados, cfg) {
+  function colsPessoaPend(dados, cfg, linhasBase) {
     if (cfg.pessoaCampo === 'analista') {
-      const status = [...new Set(dados.processos.filter((p) => !p._analistasSGA).map((p) => norm(p.statusSga)).filter(Boolean))].sort();
+      const status = [...new Set((linhasBase || dados.processos.filter((p) => !p._analistasSGA)).map((p) => norm(p.statusSga)).filter(Boolean))].sort();
       return [{ rot: 'Analista', valor: () => 0 }, { rot: 'Processos', valor: (g) => g.length },
         ...status.map((s) => ({ rot: s, valor: (g) => g.filter((p) => norm(p.statusSga) === s).length }))];
     }

@@ -66,12 +66,15 @@
       tituloDash: "Dashboard dos analistas",
       tituloForm: "Preenchimento — Analistas",
       aba: "ANALISTAS / VIDROS",
-      ledeDash: "Processos das listas ANALISTAS e VIDROS do sinistro. A situação, a próxima ação e o prazo vêm do preenchimento da equipe; o painel mostra o que está em dia, atrasado e o que falta preencher.",
+      ledeDash: "Abre com a fila de entrada do SGA (status ONLINE e NOTIFICADO) em ordem de protocolo, com destaque quando a numeração pula. Use “Limpar filtros” para ver todos os processos.",
       ledeForm: "Informe a situação, a próxima ação e o prazo de cada processo. O que você muda fica marcado como não salvo até enviar.",
       pessoas: "analistas",
       modelo: "pendencia",      // PREENCHER / ATRASADO / EM DIA / CONCLUÍDO
       pessoaCampo: "analista",  // analista = ANALISTA RESPONSAVEL do SGA (vazio = "(sem analista)")
       dataCampo: "dataComunicado",   // filtro de período dos analistas = DATA COMUNICADO EVENTO
+      fsgaPadrao: ["ONLINE", "NOTIFICADO"],   // abre filtrado na fila de entrada do SGA
+      ordemPadrao: "protocoloSga", ordemCrescente: true,   // lista em ordem de protocolo do SGA
+      pulosProtocolo: true,   // cartão e selo dos pulos na sequência de protocolos (ONLINE/NOTIFICADO)
       semPorStatus: true,   // não mostra "Por status (SGA)" — a matriz SIGA×SGA já cobre
       porTarefa: true,      // troca o gráfico "Por cidade" por "Por tarefa"
       // campos editáveis (preenchimento) — refletem PARTICIPAÇÃO, OBSERVAÇÃO + acompanhamento

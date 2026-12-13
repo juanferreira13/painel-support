@@ -1032,6 +1032,8 @@ export async function carregarTudo(cfg) {
       const { negado, concluido } = sinais(statusSiga, statusSga);
       const dataComunicado = paraIso(g("DATA COMUNICADO EVENTO"));
       const numero = (k && numeroPorChave.get(k)) || "";
+      // consultor técnico = cadastro OFICINAS pelo CNPJ da oficina (mesma regra dos processos); sem cadastro único, o do SGA
+      const cnpj = g("CNPJ", "CPF/CNPJ"), cadastro = oficinasPorDoc.get(doc(cnpj)) || [];
       historicoSga.push({
         ...mapProcessoSiga(() => ""),
         setor: "SEM SETOR SIGA", protocoloSiga: numero, protocoloSga, nome, cobertura,
@@ -1045,9 +1047,11 @@ export async function carregarTudo(cfg) {
         dataEvento: paraIso(g("DATA EVENTO")),
         marca: norm(g("MARCA VEICULO")), modelo: norm(g("MODELO VEICULO")), veiculo: g("MODELO VEICULO"),
         oficinaSga: g("NOME FANTASIA OFICINA", "NOME FANTASIA FORNECEDOR", "NOME FORNECEDOR", "NOME FANTASIA"),
-        cnpj: g("CNPJ", "CPF/CNPJ"), regulador: g("VISTORIADOR"),
+        cnpj, regulador: g("VISTORIADOR"),
         voluntario: g("VOLUNTARIO", "VOLUNTÁRIO"), consultor: g("VOLUNTARIO", "VOLUNTÁRIO"),
-        consultorTecnico: g("CONSULTOR TECNICO", "CONTATO"), classif: g("MOTIVO NEGADO", "CLASSIFICACAO"),
+        consultorTecnico: cadastro.length === 1 ? cadastro[0].consultor : g("CONSULTOR TECNICO", "CONTATO"),
+        classif: g("MOTIVO NEGADO", "CLASSIFICACAO"),
+        responsavel: limpo(g("VISTORIADOR")),   // regulador orçamentista = coluna T do SGA (como nos processos dos reguladores)
         campoAdicional: g("CAMPO ADICIONAL EVENTO"), reguladorAnalista: nomeValido(g("ID EXTERNO")),
         diasAberto: null, _somenteSGA: true, _historico: true, _naIntegracao: !!numero, _negado: negado, _concluido: concluido,
       });
@@ -1085,7 +1089,7 @@ export async function carregarTudo(cfg) {
 export const CAMPOS_HISTORICO = ["setor", "protocoloSiga", "protocoloSga", "nome", "cobertura", "evento", "statusSga", "statusSiga",
   "placaSga", "analista", "cidade", "uf", "cooperativa", "participacao", "dataComunicado", "competencia", "dataAutorizado",
   "dataEvento", "marca", "modelo", "veiculo", "oficinaSga", "cnpj", "regulador", "voluntario", "consultor", "consultorTecnico",
-  "classif", "campoAdicional", "reguladorAnalista", "_naIntegracao", "_negado", "_concluido"];
+  "classif", "campoAdicional", "reguladorAnalista", "responsavel", "_naIntegracao", "_negado", "_concluido"];
 export function historicoEmColunas(itens) {
   const padrao = { ...mapProcessoSiga(() => ""), diasAberto: null, _somenteSGA: true, _historico: true };
   for (const c of CAMPOS_HISTORICO) delete padrao[c];
