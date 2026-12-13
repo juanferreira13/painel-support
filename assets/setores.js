@@ -191,6 +191,7 @@
       indicadoresOcultos: ["SEM TAREFA", "soDivergente"],   // sem os cards "Sem tarefa SIGA" e "Status divergente"
       colsPessoaOcultas: ["Concluídos", "Sem tarefa SIGA"],   // tabela por consultor
       oficinasPorPessoa: true,   // tabela por consultor abre as oficinas de cada um
+      matrizTarefaPessoa: true,   // matriz Tarefas (linhas) × Consultores (colunas)
       campos: [
         { id: "consultorTecnico", rot: "Consultor técnico", tipo: "select", fonte: "consultores", vazio: "Não encontrado" },
         { id: "situacao", rot: "Situação", tipo: "select", fonte: "situacoes", vazio: "Escolha a situação" },

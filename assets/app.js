@@ -1122,8 +1122,10 @@
       if (cfg.porTarefa) cards.tarefaG = cartao("cinco", "Por tarefa", "Processos em cada tarefa. Clique para filtrar.");
       else cards.cidade = cartao("cinco", "Por cidade", "Principais cidades dos processos. Clique para filtrar.");
       cards.matriz = cartao(cfg.matrizLarga ? "" : "sete", "Status no SIGA × status no SGA", "Cruzamento dos status. Em branco no SIGA indica ausência de status na fonte; clique numa célula para filtrar.");
-      grade.append(...[cards.evento, cards.cobertura, (cfg.porTarefa ? cards.tarefaG : cards.cidade), cards.matriz].filter(Boolean).map((c) => c.c));
-      if (cfg.temOficinas) { cards.oficinas = cartao("", "Oficinas por consultor técnico", "Quantidade de oficinas cadastradas por consultor. Clique para filtrar."); grade.append(cards.oficinas.c); }
+      if (cfg.matrizTarefaPessoa) cards.tarefaPessoa = cartao("", "Tarefas × " + cfg.rotulo.toLowerCase(),
+        "Processos com tarefa no SIGA: cada linha é uma tarefa e cada coluna um " + singular(cfg).toLowerCase() + ". Clique numa célula para filtrar.");
+      grade.append(...[cards.evento, cards.cobertura, (cfg.porTarefa ? cards.tarefaG : cards.cidade), cards.tarefaPessoa, cards.matriz].filter(Boolean).map((c) => c.c));
+      if (cfg.temOficinas) { cards.oficinas = cartao("", "Oficinas por consultor técnico", "Quantidade de oficinas cadastradas por consultor. Clique para filtrar; em “(não preenchido)” abre a lista das oficinas sem consultor, para ver e exportar."); grade.append(cards.oficinas.c); }
     } else if (cfg.modelo === "regulacao") {
       cards.status = cartao("cinco", "Por status (SGA)", "Distribuição pelo status no SGA. Clique para filtrar.");
       cards.cidade = cartao("cinco", "Por cidade", "Principais cidades dos processos. Clique para filtrar.");
@@ -1247,7 +1249,20 @@
         if (cards.cobertura) barrasPorCampo(cards.cobertura.corpo, linhas, (p) => p.cobertura || "", null, togFil("cobertura"), estado, "cobertura", 12);
         if (cards.cidade) barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFil("cidade"), estado, "cidade", 12);
         if (cards.matriz) G.matriz(cards.matriz.corpo, linhasStatus, (p) => p.statusSiga, (p) => p.statusSga, (a, b) => { porArr(estado.fsiga, a); porArr(estado.fsga, b); sincFiltros(); atualizar(); }, "Status SIGA", "Status SGA", null, classeStatusMatriz);
-        if (cards.oficinas) barrasPorCampo(cards.oficinas.corpo, dados.listas.oficinas || [], (o) => norm(o.consultor || ''), null, (k) => { alterna(estado.pessoa, k); sincFiltros(); atualizar(); }, estado, "pessoa", 20);
+        if (cards.tarefaPessoa) {
+          const comTarefa = linhas.filter((p) => norm(p.tarefa));
+          const caixa = el("div", { class: "rolagem" }); cards.tarefaPessoa.corpo.replaceChildren(caixa);
+          G.matriz(caixa, comTarefa, (p) => p.tarefa, (p) => pessoaDe(p, cfg), (a, b) => {
+            const ja = estado.tarefa.length === 1 && casa(estado.tarefa, a) && estado.pessoa.length === 1 && casa(estado.pessoa, b);
+            if (ja) { estado.tarefa.length = 0; estado.pessoa.length = 0; } else { porArr(estado.tarefa, a); porArr(estado.pessoa, b); }
+            sincFiltros(); atualizar();
+          }, "Tarefa", singular(cfg), (a, b) => estado.tarefa.length === 1 && casa(estado.tarefa, a) && estado.pessoa.length === 1 && casa(estado.pessoa, b));
+        }
+        if (cards.oficinas) barrasPorCampo(cards.oficinas.corpo, dados.listas.oficinas || [], (o) => norm(o.consultor || ''), null, (k) => {
+          // "(não preenchido)": abre a janela com as oficinas sem consultor (em vez de filtrar)
+          if (k === "") { janelaOficinasSemConsultor(dados, (of) => { porArr(estado.oficina, of); sincFiltros(); atualizar(); }); return; }
+          alterna(estado.pessoa, k); sincFiltros(); atualizar();
+        }, estado, "pessoa", 20);
       } else if (cfg.modelo === "regulacao") {
         barrasPorCampo(cards.status.corpo, linhasStatus, (p) => p.statusSga || "", null, (k) => { alterna(estado.fsga, k); sincFiltros(); atualizar(); }, estado, "fsga", 12);
         if (cards.cidade) barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, (k) => { alterna(estado.cidade, k); sincFiltros(); atualizar(); }, estado, "cidade", 12);
@@ -1574,6 +1589,71 @@
       { rot: "Negados", valor: (g) => g.filter((p) => p._negado).length },
       { rot: "Concluído", prog: (g) => [g.filter((p) => p._concluido).length, g.length] },
     ];
+  }
+  /* Janela (pop-up) com as oficinas do cadastro OFICINAS sem consultor técnico que têm processo,
+     sem contar processos negados e finalizados. Exporta CSV/PDF; clicar numa oficina filtra os processos dela. */
+  function janelaOficinasSemConsultor(dados, aoVerOficina) {
+    const porDoc = new Map();
+    for (const p of dados.processos) {
+      if (p._negado || p._concluido) continue;   // negados e finalizados não contam
+      const k = docDigitos(p.cnpj); if (!k) continue;
+      (porDoc.get(k) || porDoc.set(k, []).get(k)).push(p);
+    }
+    const vistos = new Set(), itens = [];
+    for (const o of (dados.listas.oficinas || [])) {
+      if (norm(o.consultor || "")) continue;
+      const k = docDigitos(o.cnpj); if (!k || vistos.has(k)) continue;
+      const ps = porDoc.get(k); if (!ps) continue;
+      vistos.add(k);
+      const st = new Map(); for (const p of ps) { const s = norm(p.statusSga) || "(sem status)"; st.set(s, (st.get(s) || 0) + 1); }
+      itens.push({ nome: o.fantasia || o.nome || o.oficina || "", razao: o.nome || "", cnpj: o.cnpj || "", cidade: o.cidade || "", uf: o.uf || "",
+        segmento: o.segmento || "", situacao: o.situacao || "", processos: ps.length,
+        atrasados: ps.filter((p) => pendencia(p, dados) === "ATRASADO").length,
+        status: [...st.entries()].sort((a, b) => b[1] - a[1]).map(([s, q]) => `${s} (${q})`).join(", ") });
+    }
+    itens.sort((a, b) => b.processos - a.processos || a.nome.localeCompare(b.nome, "pt-BR"));
+    const cab = ["Oficina", "Razão social", "CNPJ", "Cidade", "UF", "Segmento", "Situação", "Processos", "Atrasados", "Status no SGA"];
+    const linhaDe = (i) => [i.nome, i.razao, i.cnpj, i.cidade, i.uf, i.segmento, i.situacao, i.processos, i.atrasados, i.status];
+    const total = itens.reduce((s, i) => s + i.processos, 0);
+    const subtitulo = `${nf.format(itens.length)} oficina(s) do cadastro OFICINAS sem consultor técnico, com ${nf.format(total)} processo(s) — sem contar processos negados e finalizados.`;
+    const dlg = el("dialog", { class: "janela", "aria-labelledby": "janela-titulo" });
+    const fechar = () => { if (dlg.open) dlg.close(); dlg.remove(); };   // remove na hora (não depende do evento "close")
+    const topo = el("div", { class: "janela-cab" });
+    const tit = el("div");
+    tit.append(el("h2", { id: "janela-titulo" }, "Oficinas sem consultor técnico"), el("p", { class: "sub" }, subtitulo + " Clique numa oficina para ver os processos dela."));
+    const acoes = el("div", { class: "janela-acoes" });
+    const bCsv = el("button", { type: "button", class: "botao" }, "Exportar CSV");
+    const bPdf = el("button", { type: "button", class: "botao claro" }, "Exportar PDF");
+    const bFechar = el("button", { type: "button", class: "botao claro" }, "Fechar");
+    bCsv.addEventListener("click", () => GS.exportarCsv("oficinas-sem-consultor.csv", cab, itens.map(linhaDe)));
+    bPdf.addEventListener("click", () => GS.exportarPdf("oficinas-sem-consultor.pdf", { titulo: "Oficinas sem consultor técnico", subtitulo, cabecalho: cab,
+      linhas: itens.map((i) => linhaDe(i).map((v) => (typeof v === "number" ? nf.format(v) : v))) }));
+    bFechar.addEventListener("click", fechar);
+    acoes.append(bCsv, bPdf, bFechar);
+    topo.append(tit, acoes);
+    const corpo = el("div", { class: "janela-corpo" });
+    if (!itens.length) corpo.append(el("div", { class: "vazio" }, "Nenhuma oficina sem consultor com processo (fora negados e finalizados)."));
+    else {
+      const t = el("table", { class: "dados" });
+      const hr = el("tr"); for (const h of cab) hr.append(el("th", { scope: "col" }, h));
+      t.appendChild(el("thead")).append(hr);
+      const tb = t.appendChild(el("tbody"));
+      for (const i of itens) {
+        const tr = el("tr", { tabindex: "0", role: "button", "aria-label": `${i.nome}: ${i.processos} processos. Ver os processos da oficina` });
+        linhaDe(i).forEach((v, c) => tr.append(el("td", c === 7 || c === 8 ? { class: "num" } : null, typeof v === "number" ? nf.format(v) : v)));
+        aoAtivar(tr, () => { fechar(); aoVerOficina(i.nome); });
+        tb.append(tr);
+      }
+      const rol = el("div", { class: "rolagem" }); rol.append(t); corpo.append(rol);
+    }
+    dlg.append(topo, corpo);
+    dlg.addEventListener("close", () => dlg.remove());
+    dlg.addEventListener("cancel", (ev) => { ev.preventDefault(); fechar(); });   // Esc
+    dlg.addEventListener("click", (ev) => { if (ev.target === dlg) fechar(); });   // clique fora da janela fecha
+    for (const velha of document.querySelectorAll("dialog.janela")) velha.remove();
+    document.body.append(dlg);
+    dlg.showModal();
+    bFechar.focus();
   }
   function oficinasTabela(corpo) {
     const ofs = (GS.DB.listas.oficinas || []).slice(0, 200);

@@ -300,6 +300,21 @@ tr.linha-quebra > td { background: #fff1f1; }
 tr.sub-linha > td { background: var(--plano); font-size: 13px; }
 tr.sub-linha > td:first-child { padding-left: 30px; color: var(--tinta-2); }
 tr.sub-linha.ativa > td:first-child { color: var(--tinta); font-weight: 600; }
+/* janela (pop-up): oficinas sem consultor */
+dialog.janela { border: 0; border-radius: 14px; padding: 0; width: min(1180px, 94vw); max-height: 88vh; color: var(--tinta);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .28); display: flex; flex-direction: column; }
+dialog.janela:not([open]) { display: none; }
+dialog.janela::backdrop { background: rgba(20, 20, 20, .45); }
+.janela-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px 20px; flex-wrap: wrap;
+  padding: 18px 20px 12px; border-bottom: 1px solid var(--linha); }
+.janela-cab h2 { margin: 0 0 4px; font-size: 18px; }
+.janela-cab .sub { margin: 0; max-width: 720px; }
+.janela-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.janela-corpo { padding: 12px 20px 20px; overflow: auto; }
+.janela-corpo tr[role="button"] { cursor: pointer; }
+.janela-corpo table.dados th, .janela-corpo table.dados td { text-align: left; }
+.janela-corpo table.dados td.num { text-align: right; }
+.janela-corpo tr[role="button"]:hover > td, .janela-corpo tr[role="button"]:focus-visible > td { background: var(--plano); }
 .difere-oficina::before { content: "⚠ "; }
 .selo { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12.5px; font-weight: 500; color: var(--tinta); }
 .selo svg { flex: none; }
