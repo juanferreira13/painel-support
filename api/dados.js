@@ -2,10 +2,12 @@
  * /api/dados — devolve os processos do painel lidos do Google Sheets.
  *
  * GET /api/dados?setor=sinistro|analistas|reguladores|consultores
+ * GET /api/dados?historico=1 — só as linhas do SGA que não são processo do painel (finalizados, cancelados...),
+ *   em colunas; o dashboard do Sinistro soma com os processos para mostrar a aba SGA inteira.
  * Lê com a conta de serviço (env GOOGLE_SERVICE_ACCOUNT_JSON) e faz cache curto
  * em memória por instância. Não configurado -> 501 (o site cai no modo demo).
  * ------------------------------------------------------------------------- */
-import { carregarTudo } from "./_core.js";
+import { carregarTudo, historicoEmColunas } from "./_core.js";
 import { autenticarReq } from "./_auth.js";
 
 export const maxDuration = 30;   // Vercel: dá folga pra leitura do Sheets (evita cair no demo por timeout)
@@ -58,7 +60,11 @@ export default async function handler(req, res) {
     if (!cache.dados || agora - cache.t > TTL) {
       cache = { t: agora, dados: await carregarTudo({ saJson, sheetSinistro, sheetReguladores, sheetConsultores }), erro: null };
     }
-    const { processos, listas, gerado, ultimoRegistro, analises, vistorias, statusExtra } = cache.dados;
+    const { processos, listas, gerado, ultimoRegistro, analises, vistorias, statusExtra, historicoSga } = cache.dados;
+    if (new URL(req.url || "/", "http://x").searchParams.get("historico")) {
+      // histórico completo do SGA: só para quem vê o dashboard do Sinistro
+      return json(res, 200, { gerado, historico: permitidos.includes("sinistro") ? historicoEmColunas(historicoSga) : null });
+    }
     // "Atualizado em" do topo = última mudança nos dados de SGA e INTEGRAÇÃO (impressão digital guardada em
     // _ATUALIZACAO_INTEGRADOR, ver carregarTudo); sem ela, a modificação da planilha no Drive.
     const saida = processos.filter(vePermitido);

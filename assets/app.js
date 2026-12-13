@@ -125,6 +125,10 @@
   };
   const negadoEmAlgumSistema = (p) => statusNorm(p.statusSiga) === "NEGADO" || statusNorm(p.statusSga) === "NEGADO";
   const motivoNegativaValido = (v) => !!norm(v) && !["NAO INFORMADO", "N/A", "NA", "#N/A", "-", "0"].includes(statusNorm(v));
+  const negadoSemMotivo = (p) => negadoEmAlgumSistema(p) && !motivoNegativaValido(p.classif);
+  // Matriz do Sinistro: CANCELADO e ARQUIVADO com as variações (CONSIDERAR, DESCONSIDERAR, POR COTA) num grupo só.
+  const grupoStatus = (v) => { const s = statusNorm(v); return s.startsWith("CANCELADO") ? "CANCELADOS" : s.startsWith("ARQUIVADO") ? "ARQUIVADOS" : v; };
+  const rotuloCompetencia = (c) => (/^\d{4}-\d{2}$/.test(c) ? c.slice(5, 7) + "/" + c.slice(0, 4) : c);
   const acompanhamentoDiretoria = (p) => ["LAUDO DO COMITE", "ANALISAR PARECER DO COMITE"].includes(statusNorm(p.tarefa));
   const vidro = (p) => statusNorm(p.setor) === "VIDROS" || statusNorm(p.evento) === "VIDROS";
   const dataValida = (v) => {
@@ -648,9 +652,11 @@
     const cidadesDisponiveis = () => {
       const base0 = noPeriodo();
       const base = temFil(estado.uf) ? base0.filter((p) => casa(estado.uf, p.uf || "")) : base0;
-      return [...new Set(base.map((p) => (p.cidade == null ? "" : String(p.cidade))).filter(Boolean))].sort(ordPt);
+      // inclui "" = cidade não preenchida (vai por último), para o filtro e o gráfico "Por cidade" poderem usá-la
+      const lista = [...new Set(base.map((p) => (p.cidade == null ? "" : String(p.cidade))))].sort(ordPt);
+      return lista[0] === "" ? lista.slice(1).concat("") : lista;
     };
-    const paresCidade = () => [["", "Todas"], ...cidadesDisponiveis().map((c) => [c, c])];
+    const paresCidade = () => [["*", "Todas"], ...cidadesDisponiveis().map((c) => [c, c === "" ? "(não preenchido)" : c])];
     const atualizarCidades = () => {
       const disp = new Set(cidadesDisponiveis());
       for (let i = estado.cidade.length - 1; i >= 0; i--) if (!disp.has(estado.cidade[i])) estado.cidade.splice(i, 1);
@@ -687,6 +693,9 @@
       multiDin("setor", "Setor", paresSetor, estado.setor);
       multiDin("fsiga", "Status SIGA", () => [["*", "Todos"], ...distintoPer("statusSiga").map((s) => [s, s])], estado.fsiga);
       multiDin("fsga", "Status SGA", () => [["*", "Todos"], ...distintosPer("statusSga").map((s) => [s, vazio(s)])], estado.fsga);
+      multiDin("cobertura", "Tipo de evento", () => [["", "Todas"], ...distintoPer("cobertura").map((s) => [s, s])], estado.cobertura);
+      // Competência = coluna AJ da aba SGA (mês do comunicado), mais recente primeiro
+      multiDin("competencia", "Competência", () => [["", "Todas"], ...distintoPer("competencia").reverse().map((c) => [c, rotuloCompetencia(c)])], estado.competencia);
       campoMulti("cidade", "Cidade", paresCidade(), estado.cidade);
     } else {
       const listaPessoas = dados.listas[cfg.pessoas] || [];
@@ -721,8 +730,8 @@
     if (tarefasList().length) multiDin("tarefa", "Tarefa", () => [["", "Todas"], ...tarefasList().map((t) => [t, t])], estado.tarefa);
     // data: analistas=comunicado, reguladores/consultores=autorização; gerencial escolhe entre as duas.
     // Mudar o período (ou "Data por") recompõe as opções dos filtros (aoMudarComDin -> atualizarDinamicos).
-    const NOMES_DATA = { dataComunicado: "comunicado", dataAutorizado: "autorização", abertura: "abertura" };
-    if (!cfg.dataCampo) campoSelect("dataCampo", "Data por", [["dataComunicado", "Data comunicado"], ["dataAutorizado", "Data autorização"]], estado.dataCampo, aoMudarComDin);
+    const NOMES_DATA = { dataComunicado: "comunicado", dataAutorizado: "autorização", dataEvento: "evento", abertura: "abertura" };
+    if (!cfg.dataCampo) campoSelect("dataCampo", "Data por", [["dataComunicado", "Data comunicado"], ["dataAutorizado", "Data autorização"], ["dataEvento", "Data evento"]], estado.dataCampo, aoMudarComDin);
     const rotD = cfg.dataCampo ? (NOMES_DATA[cfg.dataCampo] || "") : "";
     campoData("dataDe", "De" + (rotD ? " (" + rotD + ")" : ""), estado.dataDe, aoMudarComDin);
     campoData("dataAte", "Até", estado.dataAte, aoMudarComDin);
@@ -790,10 +799,11 @@
       .map((r) => norm(r.protocolo))) : null;
     return processos.filter((p) => {
       if (analiseProtocolos && !analiseProtocolos.has(norm(p.protocoloSiga))) return false;
-      // Status exclusivos do SGA: fora de tudo por padrão; só aparecem quando o card
-      // "Status exclusivos do SGA" é clicado (estado.fexcl = EXCLUIR/ONLINE/NOTIFICADO).
+      // Status exclusivos do SGA: nos setores ficam fora por padrão e só aparecem quando o card
+      // "Status exclusivos do SGA" é clicado (estado.fexcl = EXCLUIR/ONLINE/NOTIFICADO). No Sinistro
+      // (visão geral = aba SGA inteira) nada fica de fora sem filtro: o card só isola esses processos.
       if (estado.fexcl) { if (statusExclusivoDe(p) !== estado.fexcl) return false; }
-      else if (ehStatusExclusivo(p)) return false;
+      else if (cfg.modelo !== "geral" && ehStatusExclusivo(p)) return false;
       if (cfg.modelo === "geral" && temFil(estado.setor) && !casa(estado.setor, p.setor)) return false;
       // filtros de atributo (multivalorados) — valem em qualquer dashboard (gráfico, matriz ou seleção)
       if (temFil(estado.fsiga) && !casa(estado.fsiga, p.statusSiga)) return false;
@@ -810,6 +820,7 @@
       if (temFil(estado.cooperativa) && !casa(estado.cooperativa, p.cooperativa || "")) return false;
       if (temFil(estado.competencia) && !casa(estado.competencia, p.competencia || "")) return false;
       if (temFil(estado.motivoNeg)) { if (!negadoEmAlgumSistema(p) || !casa(estado.motivoNeg, motivoDe(p))) return false; }
+      if (estado.negadoSemMotivo && !negadoSemMotivo(p)) return false;
       if (temFil(estado.tarefa)) {
         const tn = cfg.etapa ? tarefaBI(p, cfg) : (p.tarefa || "");
         if (!casa(estado.tarefa, tn) && !casa(estado.tarefa, p.tarefa || "")) return false;
@@ -991,7 +1002,9 @@
     const cards = {};
     {
       // Card universal: todo dashboard pode conferir (e isolar) os status exclusivos do SGA.
-      cards.especiais = cartao('cinco', 'Status exclusivos do SGA', 'EXCLUIR, ONLINE e NOTIFICADO ficam fora dos demais gráficos e indicadores. Clique para ver só esses processos.');
+      cards.especiais = cfg.modelo === "geral"
+        ? cartao('cinco', 'Status exclusivos do SGA', 'EXCLUIR, ONLINE e NOTIFICADO (já contados nos demais gráficos e indicadores). Clique para ver só esses processos.')
+        : cartao('cinco', 'Status exclusivos do SGA', 'EXCLUIR, ONLINE e NOTIFICADO ficam fora dos demais gráficos e indicadores. Clique para ver só esses processos.');
       grade.append(cards.especiais.c);
     }
     if (cfg.modelo === "pendencia") {
@@ -1037,7 +1050,7 @@
       cards.tarefaOrc = cartao("", "Tarefa × Regulador orçamentista", "Processos em cada tarefa por orçamentista — sem finalizados/negados. Clique numa célula para filtrar.");
       grade.append(cards.tarefaOrc.c);
     } else { // geral (sinistro)
-      cards.mes = cartao("sete", "Eventos por mês", "Pela competência do evento.");
+      cards.mes = cartao("sete", "Eventos por mês", "Pela competência (coluna AJ do SGA: mês do comunicado). Clique para filtrar.");
       cards.setor = cartao("cinco", "Por setor", "Distribuição dos eventos entre os setores. Clique para filtrar.");
       cards.evento = cartao("cinco", "Por evento", "Tipo de evento do sinistro. Clique para filtrar.");
       cards.marca = cartao("cinco", "Por marca do veículo", "Clique para filtrar.");
@@ -1045,7 +1058,7 @@
       cards.estado = cartao("cinco", "Por estado (UF)", "Distribuição por UF. Clique para filtrar.");
       cards.cidade = cartao("sete", "Por cidade", "Principais cidades. Clique para filtrar.");
       cards.coop = cartao("cinco", "Por cooperativa", "Distribuição por cooperativa. Clique para filtrar.");
-      cards.matriz = cartao("sete", "Status no SIGA × status no SGA", "Quantos eventos em cada combinação. Clique em uma célula para filtrar.");
+      cards.matriz = cartao("sete", "Status no SIGA × status no SGA", "Quantos eventos em cada combinação (cancelados e arquivados agrupados). Clique em uma célula para filtrar.");
       cards.motivos = cartao("cinco", "Motivos de negativa", "Classificação dos eventos negados no SIGA ou no SGA.");
       // "Só vidros": filtra TODO o painel (lista + gráficos) para eventos de vidros.
       togglVidros(cards.marca.c);
@@ -1075,7 +1088,8 @@
       if (estado._recomporFacetas) estado._recomporFacetas();   // filtros interligados
       const tarefasDiretoria = new Set(["LAUDO DO COMITE", "ANALISAR PARECER DO COMITE"]);
       const acompanharDiretoria = chave === "reguladores" && (Array.isArray(estado.tarefa) ? estado.tarefa : [estado.tarefa]).some((t) => tarefasDiretoria.has(statusNorm(t)));
-      const linhasTabela = aplicarFiltros(dados.processos, cfg, dados, estado).filter((p) => acompanharDiretoria || !acompanhamentoDiretoria(p));
+      // Tarefas do comitê (acompanhamento da Diretoria) ficam fora dos setores; o Sinistro mostra tudo.
+      const linhasTabela = aplicarFiltros(dados.processos, cfg, dados, estado).filter((p) => acompanharDiretoria || cfg.modelo === "geral" || !acompanhamentoDiretoria(p));
       const linhas = chave === "reguladores" ? linhasTabela.filter((p) => !acompanhamentoDiretoria(p)) : linhasTabela;
       // Fechados (cancelado/arquivado) só para o gráfico "Por status (SGA)" e a matriz SIGA×SGA: ficam num
       // array à parte (dados.statusExtra) e são mesclados APENAS nestes dois — nunca nos indicadores, na
@@ -1190,7 +1204,8 @@
         barrasPorCampo(cards.estado.corpo, linhas, (p) => p.uf || "", null, togFiltro("uf"), estado, "uf", 14);
         barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFiltro("cidade"), estado, "cidade", 12);
         barrasPorCampo(cards.coop.corpo, linhas, (p) => p.cooperativa || "", (dados.listas.cooperativas || []).slice(), togFiltro("cooperativa"), estado, "cooperativa");
-        G.matriz(cards.matriz.corpo, linhasStatus, (p) => p.statusSiga, (p) => p.statusSga, (a, b) => { porArr(estado.fsiga, a); porArr(estado.fsga, b); sincFiltros(); atualizar(); });
+        const statusDoGrupo = (campo, rot) => { const s = new Set(); for (const p of linhasStatus) if (grupoStatus(p[campo]) === rot) s.add(p[campo]); return s.size ? [...s] : [rot]; };
+        G.matriz(cards.matriz.corpo, linhasStatus, (p) => grupoStatus(p.statusSiga), (p) => grupoStatus(p.statusSga), (a, b) => { porArr(estado.fsiga, ...statusDoGrupo("statusSiga", a)); porArr(estado.fsga, ...statusDoGrupo("statusSga", b)); sincFiltros(); atualizar(); });
         motivosNegativa(cards.motivos.corpo, linhas, estado, (k) => { alterna(estado.motivoNeg, k); sincFiltros(); atualizar(); });
       }
       listaProcessos(listaCard.corpo, linhasTabela, cfg, estado, aoEditarCelula);
@@ -1227,11 +1242,12 @@
       if (!ativo || consultando || document.hidden || salvando || emEdicao()) return;
       consultando = true;
       try {
-        const anterior = JSON.stringify([dados.processos, dados.listas, dados.analises, dados.vistorias]);
+        const assinatura = (d) => JSON.stringify([d.processos.filter((p) => !p._historico), d.listas, d.analises, d.vistorias, d.processos.length, d.gerado && d.gerado.iso]);
+        const anterior = assinatura(dados);
         await GS.DB.atualizar();
         if (!ativo || salvando || emEdicao()) return;
         const novos = limitarSetor(await GS.DB.carregar(chave));
-        if (!ativo || anterior === JSON.stringify([novos.processos, novos.listas, novos.analises, novos.vistorias])) return;
+        if (!ativo || anterior === assinatura(novos)) return;
         dados = novos;
         // Reconstrói a barra de filtros a partir do estado; os popovers multivalorados já
         // trazem seus valores atuais (inclusive os que saíram da lista após a atualização).
@@ -1317,6 +1333,7 @@
       return [
         indicadorFixo("Eventos", nf.format(total), cfg.aba, cfg.icone),
         indicadorFixo("Negados", nf.format(neg), pct(neg, total) + " dos eventos", "atraso", "var(--critico)"),
+        indicadorAlerta("negadoSemMotivo", "Negados sem motivo", linhas.filter(negadoSemMotivo), estado, atualizar, "atraso", "var(--serio)", "sem classificação · clique para ver"),
         indicadorFixo("Status diferente", nf.format(dif), pct(dif, total) + " · SIGA × SGA", "info", "var(--aviso)"),
         indicadorFixo("Sem correspondência SGA", nf.format(sem), pct(sem, total) + " dos eventos", "info", "var(--cinza)"),
         indicadorFixo("Dias em aberto", media === null ? "–" : nf.format(media), "média dos eventos", "relogio"),

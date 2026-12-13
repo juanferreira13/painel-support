@@ -92,7 +92,7 @@ test('orçamentista, Rafael, nome fantasia e produção vêm das colunas nomeada
   const abas = {
     SIGA: [['PROTOCOLO SIGA','PROTOCOLO SGA','SETOR','Cobertura','Nome','Regulador','CNPJ'], ['2026-1','42','REGULADORES','ASSOCIADO','Maria','LUIZ','12345678000199']],
     REGULADORES: [['PROTOCOLO SIGA','PROTOCOLO','Cobertura','Nome','Data liberação','REGULADOR SGA','REGULADOR ANALISTA','ID EXTERNO','CNPJ'], ['2026-1','42','ASSOCIADO','Maria','18/11/2026','LUIZ','','RAFAEL','12345678000199']],
-    'SGA!A:AF': [['PROTOCOLO','TIPO EVENTO','NOME ASSOCIADO','D A T A D A A N A L I S E D O R E G U L A D O R','ID EXTERNO','NOME FANTASIA OFICINA','CNPJ','ANALISTA RESPONSAVEL'], ['42','ASSOCIADO','Maria','17/11/2026','RAFAEL','Oficina A','12345678000199','Analista SGA']],
+    'SGA!A:AL': [['PROTOCOLO','TIPO EVENTO','NOME ASSOCIADO','D A T A D A A N A L I S E D O R E G U L A D O R','ID EXTERNO','NOME FANTASIA OFICINA','CNPJ','ANALISTA RESPONSAVEL'], ['42','ASSOCIADO','Maria','17/11/2026','RAFAEL','Oficina A','12345678000199','Analista SGA']],
     OFICINAS: [['Nome','Nome fantasia','Telefone','E-mail contato','Cpf/cnpj','Consultor Tecnico'], ['Empresa','Oficina A','','','12345678000199','Ana']],
     'BASE REGULADOR ANALISTA': [['NUMERO','REGULADOR ANALISTA','DATA DA ANALISE']],
     'BASE VISTORIA INICIAL': [['NUMERO','REGULADOR ANALISTA','DATA DA ANALISE'], ['2026-1','LUIZ','18/11/2026']],

@@ -620,18 +620,24 @@ export async function carregarTudo(cfg) {
   const token = await obterToken(saJson);
 
   // Lê as abas necessárias EM PARALELO (corta a latência e evita timeout da função na Vercel).
-  const [baseAna, baseVis, reg, ofiAba, sga, atualizacao, consultores, integracao, tarefas, modificadoDrive] = await Promise.all([
+  const [baseAna, baseVis, reg, ofiAba, sgaCompleta, atualizacao, consultores, integracao, tarefas, modificadoDrive] = await Promise.all([
     lerAba(token, sheetSinistro, "BASE REGULADOR ANALISTA").catch(() => []),
     lerAba(token, sheetSinistro, "BASE VISTORIA INICIAL").catch(() => []),
     sheetReguladores ? lerAba(token, sheetReguladores, "REGULADORES").catch(() => []) : Promise.resolve([]),
     lerAba(token, sheetSinistro, "OFICINAS").catch(() => []),
-    lerAba(token, sheetSinistro, "SGA!A:AF"),
+    lerAba(token, sheetSinistro, "SGA!A:AL"),
     lerAba(token, sheetSinistro, "_ATUALIZACAO_INTEGRADOR!A1:C20").catch(() => []),
     sheetConsultores ? lerAba(token, sheetConsultores, "CONSULTORES TEC.") : Promise.resolve([]),
     lerAba(token, sheetSinistro, "INTEGRAÇÃO!A:AF").catch(() => []),
     lerAba(token, sheetSinistro, "TAREFAS!A:C").catch(() => []),
     modificadoEmDrive(saJson, sheetSinistro),
   ]);
+
+  // SGA A:AF = colunas que o Integrador grava (todo o painel usa só elas). AH:AL são colunas auxiliares da
+  // planilha (NOME, PLACA, COMPETENCIA, STATUS SIGA, chave): lidas à parte, pelo título, só para o Sinistro.
+  const sga = sgaCompleta.map((l) => (l || []).slice(0, 32));
+  const iCompetenciaSga = acharCol(sgaCompleta[0] || [], ["COMPETENCIA", "COMPETÊNCIA"]);
+  const iStatusSigaSga = acharCol(sgaCompleta[0] || [], ["STATUS SIGA"]);
 
   // Gerencial / analistas / consultores: base = aba INTEGRAÇÃO (processos com tarefa aberta no SIGA), com as
   // mesmas relações da aba SIGA (ver linhasSigaDaIntegracao). Se a INTEGRAÇÃO não tiver a coluna TAREFA SIGA
@@ -969,6 +975,84 @@ export async function carregarTudo(cfg) {
     } else if (doc(p.cnpj)) p.consultorTecnico = "";
   }
   marcarDuplicadosConsultores(processos);
+  // Sinistro = 1 linha por envolvido. A aba REGULADORES guarda histórico: o processo que já passou para outro setor
+  // (SALVADO, REGRESSO, ANALISTAS...) aparece no setor atual E na linha antiga dos reguladores. No Sinistro fica só
+  // a do setor atual; o dashboard dos reguladores continua igual (ele já usa o setor atual, soSetorProprio).
+  {
+    const envolvido = (p) => (chaveProcesso(p.protocoloSga, p.cobertura, p.nome) ? [p.protocoloSiga, p.protocoloSga, p.cobertura, p.nome].map(norm).join("|") : "");
+    const atuais = new Set(processos.filter((p) => p.setor !== "REGULADORES").map(envolvido).filter(Boolean));
+    for (const p of processos) p._duplicadoSinistro = p.setor === "REGULADORES" && !p._duplicadoConsultores && atuais.has(envolvido(p));
+  }
+
+  // Competência (filtro e gráfico "Eventos por mês" do Sinistro) = coluna COMPETENCIA (AJ) da aba SGA, que é o mês
+  // da DATA COMUNICADO EVENTO (MM/AAAA). Processo sem linha no SGA: mês da data de comunicado, se houver.
+  const mesAj = (v) => { const m = trim(v).match(/^(\d{1,2})\/(\d{4})$/); return m ? `${m[2]}-${m[1].padStart(2, "0")}` : ""; };
+  const competenciaDaLinha = (i) => (iCompetenciaSga >= 0 ? mesAj((sgaCompleta[i] || [])[iCompetenciaSga]) : "");
+  const linhasSgaPorChave = new Map();   // chave do envolvido -> índices das linhas na aba SGA (na ordem da aba)
+  for (let i = 1; i < sga.length; i++) {
+    const g = (...n) => getSga(sga[i], ...n);
+    const k = chaveProcesso(g("PROTOCOLO"), tipoEvento(g("TIPO EVENTO")), trim(g("NOME TERCEIRO")) || trim(g("NOME ASSOCIADO")));
+    if (k) (linhasSgaPorChave.get(k) || linhasSgaPorChave.set(k, []).get(k)).push(i);
+  }
+  for (const p of processos) {
+    const i = (linhasSgaPorChave.get(chaveProcesso(p.protocoloSga, p.cobertura, p.nome)) || [])[0];
+    p.competencia = (i ? competenciaDaLinha(i) : "") || (p.dataComunicado ? p.dataComunicado.slice(0, 7) : "");
+  }
+
+  // Visão Sinistro = a aba SGA inteira: 1 item por linha, como o relatório do SGA. As linhas que já são processo
+  // do painel (ativo no SIGA, negado ou status exclusivo) ficam representadas por ele; as demais (finalizados,
+  // cancelados, arquivados etc.) entram em historicoSga, que só o dashboard do Sinistro carrega (?historico=1).
+  const historicoSga = [];
+  {
+    const representadas = new Map();   // chave -> quantas linhas do SGA os processos do painel já representam
+    for (const p of processos) {
+      if (p._duplicadoConsultores || p._duplicadoSinistro) continue;   // o Sinistro esconde essas cópias (1 linha por evento)
+      const k = chaveProcesso(p.protocoloSga, p.cobertura, p.nome);
+      if (k) representadas.set(k, (representadas.get(k) || 0) + 1);
+    }
+    // protocolo SIGA (INTEGRAÇÃO col A) do envolvido: PROTOCOLO SGA (col T) + cobertura + proprietário
+    const getI = indexador(integracao[0] || []), numeroPorChave = new Map();
+    for (const linha of integracao.slice(1)) {
+      const k = chaveProcesso(getI(linha, "PROTOCOLO"), tipoEvento(getI(linha, "Cobertura")), getI(linha, "Proprietário", "Proprietario"));
+      const numero = trim(getI(linha, "Numero", "Número", "PROTOCOLO SIGA"));
+      if (k && numero && !numeroPorChave.has(k)) numeroPorChave.set(k, numero);
+    }
+    for (let i = 1; i < sga.length; i++) {
+      const linha = sga[i];
+      if (!(linha || []).some((v) => trim(v))) continue;   // linha em branco no meio da aba
+      const g = (...n) => trim(getSga(linha, ...n));
+      const terceiro = !!g("NOME TERCEIRO");
+      const nome = terceiro ? g("NOME TERCEIRO") : g("NOME ASSOCIADO");
+      const protocoloSga = g("PROTOCOLO"), cobertura = tipoEvento(g("TIPO EVENTO"));
+      const k = chaveProcesso(protocoloSga, cobertura, nome);
+      if (k && representadas.get(k) > 0) { representadas.set(k, representadas.get(k) - 1); continue; }
+      const statusSga = norm(g("STATUS SGA", "SITUACAO EVENTO", "SITUAÇÃO EVENTO"));
+      const stSiga = iStatusSigaSga >= 0 ? norm((sgaCompleta[i] || [])[iStatusSigaSga]) : "";
+      const statusSiga = LIXO.has(stSiga) ? "" : stSiga;
+      const { negado, concluido } = sinais(statusSiga, statusSga);
+      const dataComunicado = paraIso(g("DATA COMUNICADO EVENTO"));
+      const numero = (k && numeroPorChave.get(k)) || "";
+      historicoSga.push({
+        ...mapProcessoSiga(() => ""),
+        setor: "SEM SETOR SIGA", protocoloSiga: numero, protocoloSga, nome, cobertura,
+        evento: norm(g("MOTIVO EVENTO")), statusSga, statusSiga,
+        placaSga: terceiro ? g("PLACA TERCEIRO") : g("PLACA"),
+        analista: g("ANALISTA RESPONSAVEL", "ANALISTA RESPONSÁVEL"),
+        cidade: g("ASSOCIADO CIDADE"), uf: norm(g("ASSOCIADO ESTADO")),
+        cooperativa: g("COOPERATIVA"), participacao: paraNumero(g("PARTICIPAÇÃO", "PARTICIPACAO")),
+        dataComunicado, competencia: competenciaDaLinha(i) || (dataComunicado ? dataComunicado.slice(0, 7) : ""),
+        dataAutorizado: colDataAutoriz >= 0 ? paraIso(linha[colDataAutoriz]) : "",
+        dataEvento: paraIso(g("DATA EVENTO")),
+        marca: norm(g("MARCA VEICULO")), modelo: norm(g("MODELO VEICULO")), veiculo: g("MODELO VEICULO"),
+        oficinaSga: g("NOME FANTASIA OFICINA", "NOME FANTASIA FORNECEDOR", "NOME FORNECEDOR", "NOME FANTASIA"),
+        cnpj: g("CNPJ", "CPF/CNPJ"), regulador: g("VISTORIADOR"),
+        voluntario: g("VOLUNTARIO", "VOLUNTÁRIO"), consultor: g("VOLUNTARIO", "VOLUNTÁRIO"),
+        consultorTecnico: g("CONSULTOR TECNICO", "CONTATO"), classif: g("MOTIVO NEGADO", "CLASSIFICACAO"),
+        campoAdicional: g("CAMPO ADICIONAL EVENTO"), reguladorAnalista: nomeValido(g("ID EXTERNO")),
+        diasAberto: null, _somenteSGA: true, _historico: true, _naIntegracao: !!numero, _negado: negado, _concluido: concluido,
+      });
+    }
+  }
   const listas = {
     analistas: distintos(processos, "analista", (p) => ehAnalista(p) && !p._analistasSGA),
     reguladores: distintos(processos, "responsavel", (p) => p.setor === "REGULADORES"),
@@ -993,7 +1077,19 @@ export async function carregarTudo(cfg) {
     ? { iso: dataRegistro.toISOString(), br: dataRegistro.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) }
     : { iso: '', br: 'Não informado' };
   return { processos, listas, gerado, ultimoRegistro: ultimoRegistro(sga, integracao),
-    analises: analisesSga.length ? analisesSga : analises, vistorias, baseProcessos, statusExtra };
+    analises: analisesSga.length ? analisesSga : analises, vistorias, baseProcessos, statusExtra, historicoSga };
+}
+
+/** Histórico do Sinistro em colunas: { campos, linhas, padrao } (cada linha = valores na ordem de campos).
+ *  padrao = os demais campos de um processo, vazios — o cliente remonta cada item com ele. */
+export const CAMPOS_HISTORICO = ["setor", "protocoloSiga", "protocoloSga", "nome", "cobertura", "evento", "statusSga", "statusSiga",
+  "placaSga", "analista", "cidade", "uf", "cooperativa", "participacao", "dataComunicado", "competencia", "dataAutorizado",
+  "dataEvento", "marca", "modelo", "veiculo", "oficinaSga", "cnpj", "regulador", "voluntario", "consultor", "consultorTecnico",
+  "classif", "campoAdicional", "reguladorAnalista", "_naIntegracao", "_negado", "_concluido"];
+export function historicoEmColunas(itens) {
+  const padrao = { ...mapProcessoSiga(() => ""), diasAberto: null, _somenteSGA: true, _historico: true };
+  for (const c of CAMPOS_HISTORICO) delete padrao[c];
+  return { campos: CAMPOS_HISTORICO, padrao, linhas: (itens || []).map((p) => CAMPOS_HISTORICO.map((c) => (p[c] == null ? "" : p[c]))) };
 }
 
 /* ----------------------------------------------------------- gravação (Fase 2): Data da Vistoria Inicial */

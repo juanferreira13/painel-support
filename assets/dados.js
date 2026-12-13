@@ -206,7 +206,7 @@
   // restante de vidros (não-negado) continua fora de consultores (vidros não passa por consultores).
   const negadoSoSga = (p) => p._somenteSGA === true && p._negado === true;
   const GRUPOS = {
-    sinistro: (p) => !p._duplicadoConsultores,   // visão geral: 1 linha por evento (esconde o registro de REGULADORES que já migrou p/ consultores)
+    sinistro: (p) => !p._duplicadoConsultores && !p._duplicadoSinistro,   // visão geral: 1 linha por evento (esconde a linha antiga de REGULADORES do processo que já está em outro setor)
     analistas: (p) => p.setor === "ANALISTAS" || p.setor === "VIDROS" || !!p._analistasSGA,
     reguladores: (p) => p.setor === "REGULADORES" || p._vistoriaAnalistas === true || negadoSoSga(p),
     consultores: (p) => !p._duplicadoConsultores && ((p.evento !== "VIDROS" && (p.porTarefa === "CONSULTORES" || (!p.porTarefa && p.setor === "CONSULTORES"))) || negadoSoSga(p)),
@@ -261,6 +261,31 @@
     return promessaFonte.finally(() => { promessaFonte = null; });
   }
 
+  // Histórico do SGA (só o dashboard do Sinistro): as linhas da aba SGA que não são processo do painel
+  // (finalizados, cancelados, arquivados...). Vem em colunas (/api/dados?historico=1) e é baixado de novo
+  // só quando os dados do SGA/INTEGRAÇÃO mudam (GS.GERADO), não a cada consulta de 30s.
+  let HIST = null, histVersao = null, promessaHist = null;
+  function garantirHistorico() {
+    if (!LIVE) return Promise.resolve(null);
+    const versao = (GS.GERADO && GS.GERADO.iso) || "";
+    if (HIST && histVersao === versao) return Promise.resolve(HIST);
+    if (promessaHist) return promessaHist;
+    promessaHist = (async () => {
+      try {
+        const r = await fetch("/api/dados?setor=sinistro&historico=1", { headers: { accept: "application/json" }, cache: "no-store" });
+        if (!r.ok) throw new Error("http " + r.status);
+        const h = (await r.json() || {}).historico;
+        if (h && Array.isArray(h.campos) && Array.isArray(h.linhas)) {
+          const padrao = h.padrao || {};
+          HIST = h.linhas.map((l) => { const o = Object.assign({}, padrao); h.campos.forEach((c, i) => { o[c] = l[i]; }); return o; });
+          histVersao = versao;
+        }
+      } catch (_) { /* falha temporária: mantém o histórico anterior (ou nenhum) */ }
+      return HIST;
+    })().finally(() => { promessaHist = null; });
+    return promessaHist;
+  }
+
   GS.DB = {
     fonte: GS.FONTE,
     listas: LISTAS_DEMO,
@@ -273,9 +298,16 @@
       const fonte = live ? live.processos : BASE;
       const processos = fonte.filter(filtro).map((p) => aplicarOverlay(Object.assign({}, p), overlay));
       // fechados só p/ os gráficos de status (cancelado/arquivado): array separado, filtrado por _grupos.
-      const statusExtra = (live && Array.isArray(live.statusExtra) ? live.statusExtra : [])
+      let statusExtra = (live && Array.isArray(live.statusExtra) ? live.statusExtra : [])
         .filter((p) => (p._grupos || []).includes(chave)).map((p) => Object.assign({}, p));
-      return { chave, processos, statusExtra, gerado: GS.GERADO, fonte: GS.FONTE, listas: GS.DB.listas,
+      // Sinistro = a aba SGA inteira: processos do painel + histórico do SGA. Os cancelados/arquivados já
+      // vêm no histórico, então o statusExtra (fechados só para os gráficos de status) sai para não contar 2x.
+      let historico = false;
+      if (chave === "sinistro" && live) {
+        const hist = await garantirHistorico();
+        if (hist && hist.length) { processos.push(...hist); statusExtra = []; historico = true; }
+      }
+      return { chave, processos, statusExtra, historico, gerado: GS.GERADO, fonte: GS.FONTE, listas: GS.DB.listas,
                analises: live ? live.analises : [], vistorias: live ? live.vistorias : [] };
     },
     // Grava o preenchimento. Ao vivo: POST /api/salvar (grava a Data da Vistoria

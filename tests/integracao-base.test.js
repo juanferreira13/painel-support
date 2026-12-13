@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { carregarTudo, ultimoRegistro, impressaoDados, LINHA_CONTROLE, mesclarOficinas } from '../api/_core.js';
+import { carregarTudo, ultimoRegistro, impressaoDados, LINHA_CONTROLE, mesclarOficinas, historicoEmColunas } from '../api/_core.js';
 
 // Planilha falsa: cada aba pedida ao Sheets devolve a tabela daqui; guarda quais abas foram lidas.
 async function carregar(abas) {
@@ -40,7 +40,7 @@ test('INTEGRAÇÃO é a base: mesmas relações da aba SIGA (SGA por protocolo|c
       integ('2025-1', 'FINALIZADO', 'Ana', 'Associado', 'AAA-1111', '100', 'Análise do Processo'),
       integ('2025-9', 'EM ANDAMENTO', 'Davi', 'Associado', 'DDD-4444', '200', 'Tarefa nova'),
       integ('2025-8', 'FINALIZADO', 'Eva', 'Associado', 'EEE-5555', '300', '')],
-    'SGA!A:AF': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO')],
+    'SGA!A:AL': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO')],
     'TAREFAS!A:C': TAREFAS,
   });
   assert.equal(r.baseProcessos, 'INTEGRAÇÃO');
@@ -76,7 +76,7 @@ test('Somente SGA liga à linha da própria pessoa na INTEGRAÇÃO, mesmo com 2 
       integ('2025-1', 'FINALIZADO', 'Ana', 'Associado', 'AAA-1111', '100', 'Análise do Processo'),
       integ('2025-2', 'FINALIZADO', 'Caio', 'Terceiro', 'CCC-3333', '100', ''),   // 1º terceiro do protocolo
       integ('2025-3', 'NEGADO', 'Bia', 'Terceiro', 'BBB-2222', '100', '')],
-    'SGA!A:AF': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO'), sga('TERCEIRO', 'Caio', 'CCC3333', 'EM ANDAMENTO'),
+    'SGA!A:AL': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO'), sga('TERCEIRO', 'Caio', 'CCC3333', 'EM ANDAMENTO'),
       sga('TERCEIRO', 'Bia', 'BBB2222', 'NEGADO', 'CNH IRREGULAR')],
     'TAREFAS!A:C': TAREFAS,
   });
@@ -91,7 +91,7 @@ test('Somente SGA liga à linha da própria pessoa na INTEGRAÇÃO, mesmo com 2 
 test('sem VEÍCULO SIGA, terceiro não recebe o modelo do SGA (que é o carro do associado)', async () => {
   const { r } = await carregar({
     'INTEGRAÇÃO!A:AF': [CAB_INTEG, integ('2025-2', 'EM ANDAMENTO', 'Caio', 'Terceiro', 'CCC-3333', '100', 'Análise do Processo')],
-    'SGA!A:AF': [CAB_SGA, sga('TERCEIRO', 'Caio', 'CCC3333', 'EM ANDAMENTO')],
+    'SGA!A:AL': [CAB_SGA, sga('TERCEIRO', 'Caio', 'CCC3333', 'EM ANDAMENTO')],
     'TAREFAS!A:C': TAREFAS,
   });
   const caio = r.processos.find((p) => p.protocoloSiga === '2025-2');
@@ -105,7 +105,7 @@ test('colunas EVENTO / VEÍCULO SIGA completam o processo e trazem quem está se
     'INTEGRAÇÃO!A:AF': [cab,
       integ('2025-1', 'FINALIZADO', 'Ana', 'Associado', 'AAA-1111', '100', 'Análise do Processo', ['SINISTRO GRAVE', 'GOL CITY 1.0', 'Maria']),
       integ('2025-8', 'EM ANDAMENTO', 'Eva', 'Associado', 'EEE-5555', '300', '', ['PERDA TOTAL', '', 'João'])],
-    'SGA!A:AF': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO')],
+    'SGA!A:AL': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO')],
     'TAREFAS!A:C': TAREFAS,
   });
   const ana = r.processos.find((p) => p.protocoloSiga === '2025-1');
@@ -140,7 +140,7 @@ test('fechados (cancelado/arquivado) sem tarefa entram só em statusExtra, não 
       integ('2025-1', 'FINALIZADO', 'Ana', 'Associado', 'AAA-1111', '100', 'Análise do Processo'),  // ativo
       integ('2025-5', 'CANCELADO', 'Bob', 'Associado', 'BBB-2222', '200', ''),                        // cancelado sem tarefa
       integ('2025-6', 'EM ANDAMENTO', 'Cid', 'Associado', 'CCC-3333', '300', '')],                    // em andamento sem tarefa
-    'SGA!A:AF': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO'), bobSga],
+    'SGA!A:AL': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO'), bobSga],
     'TAREFAS!A:C': TAREFAS,
   });
   // operacional: só o ativo; os sem tarefa (Bob cancelado, Cid em andamento) ficam fora dos processos
@@ -192,7 +192,7 @@ test('"Último registro" = data mais recente entre SGA (DATA COMUNICADO EVENTO) 
   assert.equal(ultimoRegistro(sgaAba, [['Cadastro'], ['12/12/2026']], '2026-12-12').br, '12/12/2026');
   assert.deepEqual(ultimoRegistro([], [], '2026-12-12'), { iso: '', br: 'Não informado', sga: '', integracao: '' });
   // vem na carga e no /api/dados
-  const { r } = await carregar({ 'SGA!A:AF': sgaAba, 'INTEGRAÇÃO!A:AF': integAba, 'TAREFAS!A:C': TAREFAS });
+  const { r } = await carregar({ 'SGA!A:AL': sgaAba, 'INTEGRAÇÃO!A:AF': integAba, 'TAREFAS!A:C': TAREFAS });
   assert.equal(r.ultimoRegistro.integracao, '10/12/2026');
 });
 
@@ -215,7 +215,7 @@ async function carregarComControle(controle, modificado) {
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const saJson = { client_email: 'teste@example.invalid', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
   const abas = {
-    'SGA!A:AF': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO')],
+    'SGA!A:AL': [CAB_SGA, sga('ASSOCIADO', '', '', 'AUTORIZADO')],
     'INTEGRAÇÃO!A:AF': [CAB_INTEG, integ('2025-1', 'FINALIZADO', 'Ana', 'Associado', 'AAA-1111', '100', 'Análise do Processo')],
     'TAREFAS!A:C': TAREFAS,
     '_ATUALIZACAO_INTEGRADOR!A1:C20': [['FONTE', 'ATUALIZADO_EM'], ['SGA', '2026-12-07T07:43:04-03:00'], ...(controle ? [controle] : [])],
@@ -275,4 +275,42 @@ test('oficinas: a linha mais nova da mesma oficina sobrepõe a antiga sem apagar
   assert.equal(p.cidade, 'Brasília');
   assert.equal(p.uf, 'DF');                       // "0" não apaga
   assert.equal(p.consultor, 'LUIS');
+});
+
+test('Sinistro = aba SGA inteira: linhas que não são processo viram histórico; competência = coluna AJ', async () => {
+  const cab = [...CAB_SGA, 'COMPETENCIA', 'STATUS SIGA'];
+  const outra = (protocolo, nome, status, competencia, statusSiga) => {
+    const l = sga('ASSOCIADO', '', '', status); l[0] = protocolo; l[3] = nome; return [...l, competencia, statusSiga];
+  };
+  const { r } = await carregar({
+    'INTEGRAÇÃO!A:AF': [CAB_INTEG,
+      integ('2025-1', 'FINALIZADO', 'Ana', 'Associado', 'AAA-1111', '100', 'Análise do Processo'),
+      integ('2025-5', 'FINALIZADO', 'Bia', 'Associado', 'BBB-2222', '500', '')],
+    'SGA!A:AL': [cab, [...sga('ASSOCIADO', '', '', 'AUTORIZADO'), '11/2025', 'EM ANDAMENTO'],
+      outra('500', 'Bia', 'FINALIZADO', '09/2025', 'FINALIZADO'),
+      outra('600', 'Caio', 'CANCELADO CONSIDERAR', '8/2025', '#N/A')],
+    'TAREFAS!A:C': TAREFAS,
+  });
+  // o processo ativo representa a 1ª linha do SGA e ganha a competência da coluna AJ (não a da abertura)
+  assert.deepEqual(r.processos.map((p) => [p.protocoloSiga, p.competencia]), [['2025-1', '2025-11']]);
+  assert.equal(r.historicoSga.length, 2);   // 3 linhas no SGA = 1 processo + 2 do histórico
+  const [bia, caio] = r.historicoSga;
+  assert.equal(bia.protocoloSiga, '2025-5');   // protocolo SIGA pela INTEGRAÇÃO (PROTOCOLO + cobertura + nome)
+  assert.equal(bia.statusSga, 'FINALIZADO');
+  assert.equal(bia.statusSiga, 'FINALIZADO');
+  assert.equal(bia.competencia, '2025-09');
+  assert.equal(bia._concluido, true);
+  assert.equal(bia.setor, 'SEM SETOR SIGA');
+  assert.equal(caio.statusSiga, '');            // #N/A não vira status
+  assert.equal(caio.statusSga, 'CANCELADO CONSIDERAR');
+  assert.equal(caio.competencia, '2025-08');
+  assert.equal(caio.cidade, 'Brasília');
+  // formato compacto: o cliente remonta cada item com padrao + campos
+  const h = historicoEmColunas(r.historicoSga);
+  assert.equal(h.linhas.length, 2);
+  const remontado = Object.assign({}, h.padrao, Object.fromEntries(h.campos.map((c, i) => [c, h.linhas[1][i]])));
+  assert.equal(remontado.nome, 'Caio');
+  assert.equal(remontado.tarefa, '');
+  assert.equal(remontado.diasAberto, null);
+  assert.equal(remontado._historico, true);
 });
