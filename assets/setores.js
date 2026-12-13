@@ -124,7 +124,7 @@
       modelo: "regulacao",       // usa statusRegulacao
       pessoaCampo: "responsavel",            // regulador orçamentista (quem fez a vistoria/orçamento)
       rotuloPessoa: "Reg. orçamentista",
-      dataCampo: "dataAutorizado",   // filtro de período dos reguladores = DATA AUTORIZADO
+      dataCampo: "dataEvento",   // filtro de período dos reguladores = DATA EVENTO (coluna AA do SGA)
       analistaCampo: "reguladorAnalista",    // regulador analista (casado por ID EXTERNO no integrador)
       temMatriz: true,
       soSetorProprio: true,   // BI considera só processos ainda no setor reguladores (setor atual no SIGA); os que migraram ficam na planilha mas saem do BI
@@ -184,8 +184,13 @@
       rotuloPessoa: "Consultor técnico",
       modelo: "pendencia",
       pessoaCampo: "consultorTecnico",
-      dataCampo: "dataAutorizado",   // filtro de período dos consultores = DATA AUTORIZADO
+      dataCampo: "dataEvento",   // filtro de período dos consultores = DATA EVENTO (coluna AA do SGA)
       temOficinas: true,
+      graficosOcultos: ["especiais", "situacao", "evento", "cobertura"],   // sem status exclusivos, por status, por evento e por tipo de evento
+      matrizLarga: true,
+      indicadoresOcultos: ["SEM TAREFA", "soDivergente"],   // sem os cards "Sem tarefa SIGA" e "Status divergente"
+      colsPessoaOcultas: ["Concluídos", "Sem tarefa SIGA"],   // tabela por consultor
+      oficinasPorPessoa: true,   // tabela por consultor abre as oficinas de cada um
       campos: [
         { id: "consultorTecnico", rot: "Consultor técnico", tipo: "select", fonte: "consultores", vazio: "Não encontrado" },
         { id: "situacao", rot: "Situação", tipo: "select", fonte: "situacoes", vazio: "Escolha a situação" },
@@ -212,9 +217,10 @@
         { rot: "Entrada na oficina", key: "dataEntradaOficina", tipo: "data", classe: "fixo" },
         { rot: "Início do reparo", key: "dataInicioReparo", tipo: "data", classe: "fixo" },
         { rot: "Liberação/entrega do veículo", key: "dataEntregaVeiculo", tipo: "data", classe: "fixo" },
-        { rot: "Situação", key: "situacao" },
-        { rot: "Prazo", key: "prazo", classe: "fixo", tipo: "data" },
-        COL_DIAS, COL_SIGA, COL_SGA,
+        { rot: "Data da autorização", key: "dataAutorizado", tipo: "data", classe: "fixo" },
+        { rot: "Dias úteis autorizados", key: "diasUteisAut", classe: "num" },   // =DIATRABALHOTOTAL(data da autorização; HOJE())
+        { rot: "Dias em atraso", key: "diasAtrasoSiga", classe: "num" },        // INTEGRAÇÃO: Dias em atraso
+        COL_SIGA, COL_SGA,
       ],
     },
   };

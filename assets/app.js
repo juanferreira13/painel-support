@@ -91,6 +91,7 @@
   function valorColuna(p, col, cfg) {
     if (col.key === "origemProcesso") return p._somenteSGA ? (p._naIntegracao ? "SGA + Integração" : "Somente SGA") : "SIGA";
     if (col.key === "analistaEff" || col.key === "consultorEff") return pessoaDe(p, cfg);
+    if (col.key === "diasUteisAut") { const v = diasUteisDesde(p.dataAutorizado); return v === null ? "" : v; }
     if (col.tipo === "data") return dataBr(p[col.key]);
     if (col.tipo === "moeda") { const v = p[col.key]; return v ? moeda.format(v) : ""; }
     if (col.tipo === "mes") { const v = p[col.key]; return v ? v.slice(5, 7) + "/" + v.slice(0, 4) : ""; }
@@ -169,6 +170,19 @@
     const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
     return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
   };
+  // Dias úteis autorizados = DIATRABALHOTOTAL(data da autorização; HOJE()), como na planilha do SIGA:
+  // segunda a sexta, contando o primeiro e o último dia, sem feriados; vazio quando não há data.
+  const diasUteisDesde = (iso) => {
+    if (!dataValida(iso)) return null;
+    const h = GS.isoDia(new Date());
+    let a = Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)), b = Date.UTC(+h.slice(0, 4), +h.slice(5, 7) - 1, +h.slice(8, 10)), sinal = 1;
+    if (a > b) { [a, b] = [b, a]; sinal = -1; }
+    const dias = Math.round((b - a) / 864e5) + 1, semana = new Date(a).getUTCDay();
+    let n = Math.floor(dias / 7) * 5;
+    for (let i = 0; i < dias % 7; i++) { const d = (semana + i) % 7; if (d !== 0 && d !== 6) n++; }
+    return sinal * n;
+  };
+  const numeroOuNulo = (v) => { const n = parseFloat(String(v == null ? "" : v).replace(",", ".")); return Number.isFinite(n) ? n : null; };
   const statusIsDocPendente = (v) => ["DOC PENDENTE", "DOCUMENTO PENDENTE", "DOCUMENTOS PENDENTES"].includes(statusNorm(v));
   const semAutorizacaoVidros = (p) => vidro(p) && !statusIsDocPendente(p.statusSiga) && !statusIsDocPendente(p.statusSga) && !negadoEmAlgumSistema(p) && !dataValida(p.dataAutorizado);
   const semAutorizacaoRegulador = (p) => statusNorm(p.setor) === "REGULADORES" && !negadoEmAlgumSistema(p) && !(GS.semAcento(p.tarefa).includes("ANALISE") && GS.semAcento(p.tarefa).includes("PROCESSO")) && !dataValida(p.dataAutorizado);
@@ -195,6 +209,9 @@
     }
     return _fantasiaMapa.get(docDigitos(p.cnpj)) || p.oficinaSga || p.oficina || "";
   }
+  // Oficina sem consultor técnico: processo com oficina, mas sem consultor (vazio ou "não encontrado" no cadastro).
+  const semConsultorTecnico = (p) => { const c = GS.semAcento(p.consultorTecnico || "").trim(); return !c || c === "NAO ENCONTRADO"; };
+  const oficinaSemConsultor = (p) => !!fantasiaOficina(p) && semConsultorTecnico(p);
   function etapasDatasConsultor(p) {
     const tarefa = GS.semAcento(p.tarefa);
     return {
@@ -368,7 +385,10 @@
 
     function ordenadas() {
       const sinal = L.desc ? -1 : 1;
-      const get = (p) => (L.ordem === "analistaEff" || L.ordem === "consultorEff") ? pessoaDe(p, cfg) : p[L.ordem];
+      const get = (p) => (L.ordem === "analistaEff" || L.ordem === "consultorEff") ? pessoaDe(p, cfg)
+        : L.ordem === "diasUteisAut" ? diasUteisDesde(p.dataAutorizado)
+        : L.ordem === "diasAtrasoSiga" ? numeroOuNulo(p.diasAtrasoSiga)
+        : p[L.ordem];
       if (L.ordem === "protocoloSga") {   // pela sequência do SGA (o ano na frente muda o tamanho do número)
         const seq = (p) => { const pr = partesProtocolo(p.protocoloSga); return pr ? pr.seq : Infinity; };
         return [...processos].sort((a, b) => sinal * (seq(a) - seq(b) || String(a.protocoloSga || "").localeCompare(String(b.protocoloSga || ""))));
@@ -425,7 +445,9 @@
   }
 
   /* tabela por pessoa (analista/regulador/consultor) */
-  function tabelaPessoas(corpo, processos, cfg, colunasDef, estado, aoClicar, nomeDe, chaveAtiva) {
+  // `sub` (opcional) abre cada linha em sub-linhas (ex.: as oficinas de cada consultor) com as mesmas colunas:
+  // { abertos: Set, de: (p) => nome da sub-linha, vazio, chave (filtro da sub-linha), alternar(nome), aoClicar(sub) }
+  function tabelaPessoas(corpo, processos, cfg, colunasDef, estado, aoClicar, nomeDe, chaveAtiva, sub) {
     const nome_ = nomeDe || ((p) => pessoaDe(p, cfg));
     const ativaKey = chaveAtiva || "pessoa";
     const m = new Map();
@@ -439,10 +461,8 @@
     t.appendChild(el("thead")).append(cab);
     const tb = t.appendChild(el("tbody"));
     const linhas = [...m.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], "pt-BR"));
-    for (const [nome, g] of linhas) {
-      const tr = el("tr", { tabindex: "0", role: "button", class: casa(estado[ativaKey], nome) ? "ativa" : "", "aria-label": `${nome}: ${g.length} processos. Filtrar` });
-      colunasDef.forEach((cd, i) => {
-        if (i === 0) { tr.append(el("td", null, nome)); return; }
+    const celulas = (tr, g) => colunasDef.forEach((cd, i) => {
+        if (i === 0) return;
         if (cd.prog) {
           const [feito, tot] = cd.prog(g);
           const td = el("td");
@@ -454,8 +474,34 @@
         const v = cd.valor(g);
         tr.append(el("td", v ? null : { class: "zero" }, nf.format(v)));
       });
+    for (const [nome, g] of linhas) {
+      const aberto = !!(sub && sub.abertos.has(nome));
+      const tr = el("tr", { tabindex: "0", role: "button", class: casa(estado[ativaKey], nome) ? "ativa" : "", "aria-label": `${nome}: ${g.length} processos. Filtrar` });
+      const td0 = el("td");
+      if (sub) {
+        const bt = el("button", { type: "button", class: "abre-sub", "aria-expanded": String(aberto), title: (aberto ? "Fechar" : "Ver") + " as oficinas",
+                                  "aria-label": (aberto ? "Fechar" : "Ver") + " as oficinas de " + nome }, aberto ? "▾" : "▸");
+        bt.addEventListener("click", (ev) => { ev.stopPropagation(); sub.alternar(nome); });
+        bt.addEventListener("keydown", (ev) => ev.stopPropagation());
+        td0.append(bt);
+      }
+      td0.append(nome);
+      tr.append(td0);
+      celulas(tr, g);
       if (aoClicar) aoAtivar(tr, () => aoClicar(nome));
       tb.append(tr);
+      if (!aberto) continue;
+      const ms = new Map();
+      for (const p of g) { const k = sub.de(p) || sub.vazio; (ms.get(k) || ms.set(k, []).get(k)).push(p); }
+      for (const [k, gs] of [...ms.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], "pt-BR"))) {
+        const clicavel = k !== sub.vazio;
+        const st = el("tr", Object.assign({ class: "sub-linha" + (clicavel && casa(estado[sub.chave], k) ? " ativa" : "") },
+          clicavel ? { tabindex: "0", role: "button", "aria-label": `${k}: ${gs.length} processos. Filtrar pela oficina` } : null));
+        st.append(el("td", null, "↳ " + k));
+        celulas(st, gs);
+        if (clicavel) aoAtivar(st, () => sub.aoClicar(k));
+        tb.append(st);
+      }
     }
     // Rolagem horizontal (igual às demais tabelas largas): ao vivo a tabela por analista ganha uma
     // coluna por status do SGA; com muitos status os cabeçalhos quebravam e desalinhavam. Em .rolagem
@@ -800,7 +846,7 @@
     limpar.addEventListener("click", () => {
       for (const k of CAMPOS_MULTI) if (Array.isArray(estado[k])) estado[k].length = 0;
       Object.assign(estado, { situacao: null, pend: "", statusRegulacao: "", busca: "", dataDe: "", dataAte: "",
-                              soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soAtrasados: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false });
+                              soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, oficinaSemConsultor: false, soEtapa: false, soAtrasados: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false });
       for (const id in estado._multi) estado._multi[id].sincroniza();
       for (const k in selects) { const s = selects[k]; if (s.tagName === "INPUT") s.value = ""; }
       aoMudar();
@@ -886,6 +932,7 @@
       if (estado.semDataEntradaOficina && !semDataEntradaOficina(p)) return false;
       if (estado.semDataInicioReparo && !semDataInicioReparo(p)) return false;
       if (estado.semDataEntregaVeiculo && !semDataEntregaVeiculo(p)) return false;
+      if (estado.oficinaSemConsultor && !oficinaSemConsultor(p)) return false;
       if (temFil(estado.pessoa) && !casa(estado.pessoa, pessoaDe(p, cfg))) return false;
       if (cfg.modelo === "pendencia") {
         if (estado.situacao !== null && estado.situacao !== undefined && norm(p.situacao) !== estado.situacao) return false;
@@ -1017,7 +1064,7 @@
     // Campos de filtro multivalorados (Onda 3): arrays — [] = sem filtro.
     const estado = { pessoa: [], reguladorAnalista: [], regDim: "orcamentista", situacao: null, pend: "", statusRegulacao: "", busca: "", setor: [], fsiga: [], fsga: (cfg.fsgaPadrao || []).slice(),
                      evento: [], cobertura: [], marca: [], modelo: [], uf: [], cidade: [], cooperativa: [], oficina: [], consultor: [], tarefa: [], competencia: [], motivoNeg: [], dataCampo: "dataComunicado", dataDe: "", dataAte: "",
-                     soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, soEtapa: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false };
+                     soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, oficinaSemConsultor: false, soEtapa: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false };
 
     const botoesVidros = [];   // botões "Só vidros" (marca/modelo) — sincronizados com estado.soVidros
 
@@ -1049,7 +1096,8 @@
 
     // monta a grade conforme o setor
     const cards = {};
-    {
+    const oculto = (k) => (cfg.graficosOcultos || []).includes(k);
+    if (!oculto("especiais")) {
       // Card universal: todo dashboard pode conferir (e isolar) os status exclusivos do SGA.
       cards.especiais = cfg.modelo === "geral" || dados.baseSga
         ? cartao('cinco', 'Status exclusivos do SGA', 'EXCLUIR, ONLINE e NOTIFICADO (já contados nos demais gráficos e indicadores). Clique para ver só esses processos.')
@@ -1057,19 +1105,24 @@
       grade.append(cards.especiais.c);
     }
     if (cfg.modelo === "pendencia") {
-      cards.pessoas = cartao("sete", "Por " + cfg.rotulo.replace(/e?s$/, "").toLowerCase(), "Clique em uma linha para filtrar.");
+      cards.pessoas = cartao("sete", "Por " + cfg.rotulo.replace(/e?s$/, "").toLowerCase(), cfg.oficinasPorPessoa
+        ? "Clique em um consultor para filtrar e ver as oficinas dele (▸ abre as oficinas sem filtrar). Clique numa oficina para filtrar por ela."
+        : "Clique em uma linha para filtrar.");
       {
-        cards.situacao = GS.FONTE.live
-          ? cartao("cinco", "Por status (SGA)", "Distribuição pelo status no SGA. Clique para ver os processos.")
-          : cartao("cinco", "Por situação", "Situação informada pela equipe. Clique para filtrar.");
-        grade.append(cards.situacao.c, cards.pessoas.c);
+        if (!oculto("situacao")) {
+          cards.situacao = GS.FONTE.live
+            ? cartao("cinco", "Por status (SGA)", "Distribuição pelo status no SGA. Clique para ver os processos.")
+            : cartao("cinco", "Por situação", "Situação informada pela equipe. Clique para filtrar.");
+          grade.append(cards.situacao.c);
+        }
+        grade.append(cards.pessoas.c);
       }
-      cards.evento = cartao("cinco", "Por evento", "Tipo de evento do setor. Clique para filtrar.");
-      cards.cobertura = cartao("cinco", "Por tipo de evento", "Associado, terceiro ou patrimonial. Clique para filtrar.");
+      if (!oculto("evento")) cards.evento = cartao("cinco", "Por evento", "Tipo de evento do setor. Clique para filtrar.");
+      if (!oculto("cobertura")) cards.cobertura = cartao("cinco", "Por tipo de evento", "Associado, terceiro ou patrimonial. Clique para filtrar.");
       if (cfg.porTarefa) cards.tarefaG = cartao("cinco", "Por tarefa", "Processos em cada tarefa. Clique para filtrar.");
       else cards.cidade = cartao("cinco", "Por cidade", "Principais cidades dos processos. Clique para filtrar.");
-      cards.matriz = cartao("sete", "Status no SIGA × status no SGA", "Cruzamento dos status. Em branco no SIGA indica ausência de status na fonte; clique numa célula para filtrar.");
-      grade.append(cards.evento.c, cards.cobertura.c, (cfg.porTarefa ? cards.tarefaG.c : cards.cidade.c), cards.matriz.c);
+      cards.matriz = cartao(cfg.matrizLarga ? "" : "sete", "Status no SIGA × status no SGA", "Cruzamento dos status. Em branco no SIGA indica ausência de status na fonte; clique numa célula para filtrar.");
+      grade.append(...[cards.evento, cards.cobertura, (cfg.porTarefa ? cards.tarefaG : cards.cidade), cards.matriz].filter(Boolean).map((c) => c.c));
       if (cfg.temOficinas) { cards.oficinas = cartao("", "Oficinas por consultor técnico", "Quantidade de oficinas cadastradas por consultor. Clique para filtrar."); grade.append(cards.oficinas.c); }
     } else if (cfg.modelo === "regulacao") {
       cards.status = cartao("cinco", "Por status (SGA)", "Distribuição pelo status no SGA. Clique para filtrar.");
@@ -1176,7 +1229,18 @@
             barrasPorCampo(cards.situacao.corpo, linhas, (p) => norm(p.situacao), [...dados.listas.situacoes, ""], (k) => { estado.situacao = estado.situacao === k ? null : k; sincFiltros(); atualizar(); }, estado, "situacao");
         }
         const individuais = chave === 'analistas' && !dados.baseSga ? linhas.filter((p) => !p._analistasSGA) : linhas;
-        tabelaPessoas(cards.pessoas.corpo, individuais, cfg, colsPessoaPend(dados, cfg, dados.baseSga ? individuais : null), estado, (nome) => { alterna(estado.pessoa, nome); sincFiltros(); atualizar(); });
+        // Consultores: cada consultor abre as oficinas dele (mesmas colunas); clicar no nome filtra e já abre.
+        const abertos = estado._oficinasAbertas || (estado._oficinasAbertas = new Set());
+        const subOficinas = cfg.oficinasPorPessoa ? {
+          abertos, de: fantasiaOficina, vazio: "(sem oficina)", chave: "oficina",
+          alternar: (nome) => { if (abertos.has(nome)) abertos.delete(nome); else abertos.add(nome); atualizar(); },
+          aoClicar: (of) => { alterna(estado.oficina, of); sincFiltros(); atualizar(); },
+        } : null;
+        tabelaPessoas(cards.pessoas.corpo, individuais, cfg, colsPessoaPend(dados, cfg, dados.baseSga ? individuais : null), estado, (nome) => {
+          alterna(estado.pessoa, nome);
+          if (subOficinas) { if (casa(estado.pessoa, nome)) abertos.add(nome); else abertos.delete(nome); }
+          sincFiltros(); atualizar();
+        }, null, null, subOficinas);
         const togFil = (chave) => (k) => { alterna(estado[chave], k); sincFiltros(); atualizar(); };
         if (cards.tarefaG) barrasPorCampo(cards.tarefaG.corpo, linhas, (p) => p.tarefa || "", null, togFil("tarefa"), estado, "tarefa", 12);
         if (cards.evento) barrasPorCampo(cards.evento.corpo, linhas, (p) => p.evento || "", null, togFil("evento"), estado, "evento", 12);
@@ -1353,7 +1417,8 @@
       for (const p of linhas) n[pendencia(p, dados)]++;
       const total = linhas.length;
       const itens = [indicadorFixo("Processos", nf.format(total), cfg.aba, cfg.icone)];
-      for (const k of (GS.FONTE.live ? ["ATRASADO", "EM DIA", "CONCLUÍDO", ...(n["SEM TAREFA"] ? ["SEM TAREFA"] : [])] : ["PREENCHER", "ATRASADO", "EM DIA", "CONCLUÍDO"])) {
+      const ocultos = cfg.indicadoresOcultos || [];
+      for (const k of (GS.FONTE.live ? ["ATRASADO", "EM DIA", "CONCLUÍDO", ...(n["SEM TAREFA"] ? ["SEM TAREFA"] : [])] : ["PREENCHER", "ATRASADO", "EM DIA", "CONCLUÍDO"]).filter((k) => !ocultos.includes(k))) {
         const ativo = estado.pend === k;
         const b = el("button", { type: "button", class: "indicador" + (ativo ? " ativo" : ""), "aria-pressed": String(ativo) });
         const r = el("div", { class: "rotulo" }); r.append(svgIcone(ICONES[PEND[k].icone], PEND[k].cor, 15), el("span", null, PEND[k].plural));
@@ -1362,21 +1427,24 @@
         itens.push(b);
       }
       // "acusar" (clicáveis): status divergente, sem participação
+      const semCons = cfg.chave === "consultores" ? linhas.filter(oficinaSemConsultor) : [];
       const acusar = [
         { k: "soDivergente", rot: "Status divergente", icone: "info", cor: "var(--critico)", conta: linhas.filter(divergente).length },
         { k: "semParticipacao", rot: "Sem participação", icone: "dinheiro", cor: "var(--serio)", conta: linhas.filter((p) => (p.participacao || 0) <= 0).length },
         ...(cfg.chave === "consultores" ? [
+          { k: "oficinaSemConsultor", rot: "Oficinas sem consultor", icone: "info", cor: "var(--serio)", conta: semCons.length,
+            valor: nf.format(new Set(semCons.map(fantasiaOficina)).size), nota: `${nf.format(semCons.length)} processo(s) · clique para ver` },
           { k: "oficinaDivergente", rot: "Oficina divergente (SIGA × SGA)", icone: "info", cor: "var(--critico)", conta: linhas.filter(oficinaDivergente).length },
           { k: "semDataEntradaOficina", rot: "Sem data de entrada na oficina", icone: "atraso", cor: "var(--critico)", conta: linhas.filter(semDataEntradaOficina).length },
           { k: "semDataInicioReparo", rot: "Sem início dos reparos", icone: "atraso", cor: "var(--critico)", conta: linhas.filter(semDataInicioReparo).length },
           { k: "semDataEntregaVeiculo", rot: "Sem liberação/entrega do veículo", icone: "atraso", cor: "var(--critico)", conta: linhas.filter(semDataEntregaVeiculo).length },
         ] : []),
-      ];
+      ].filter((a) => !ocultos.includes(a.k));
       for (const a of acusar) {
         const on = estado[a.k];
         const b = el("button", { type: "button", class: "indicador" + (on ? " ativo" : ""), "aria-pressed": String(on) });
         const r = el("div", { class: "rotulo" }); r.append(svgIcone(ICONES[a.icone], a.cor, 15), el("span", null, a.rot));
-        b.append(r, el("div", { class: "valor" }, nf.format(a.conta)), el("div", { class: "nota" }, on ? "filtrando · clique para tirar" : pct(a.conta, total) + " — clique para ver"));
+        b.append(r, el("div", { class: "valor" }, a.valor || nf.format(a.conta)), el("div", { class: "nota" }, on ? "filtrando · clique para tirar" : (a.nota || pct(a.conta, total) + " — clique para ver")));
         b.addEventListener("click", () => { estado[a.k] = !estado[a.k]; atualizar(); });
         itens.push(b);
       }
@@ -1495,7 +1563,7 @@
         const comTarefa = g.filter((p) => !p._somenteSGA);
         return [comTarefa.filter((p) => pendencia(p, dados) !== "PREENCHER").length, comTarefa.length];
       } }] : []),
-    ];
+    ].filter((c) => !(cfg.colsPessoaOcultas || []).includes(c.rot));
   }
   function colsPessoaReg(cfg, rotulo) {
     return [
