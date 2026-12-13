@@ -217,10 +217,15 @@ svg.grafico g.mes:focus .alvo { stroke: var(--verde-600); stroke-width: 1; }
 
 /* matriz de calor */
 .rolagem { overflow-x: auto; }
-/* barra de rolagem espelhada acima das tabelas largas (base.js) */
+/* tabelas largas (base.js): barra de rolagem espelhada em cima e, nas listas, títulos das colunas congelados
+   logo abaixo dos filtros (o bloco cobre os títulos originais da tabela) */
+.rolagem-fixa.congelado { position: sticky; top: var(--altura-fixa, 55px); z-index: 6; background: var(--superficie); }
 .rolagem-topo { overflow-x: auto; overflow-y: hidden; height: 14px; margin: 0 0 4px; }
 .rolagem-topo > div { height: 1px; }
-.rolagem-topo[hidden] { display: none; }
+.rolagem-topo[hidden], .cabeca-clone[hidden] { display: none; }
+.cabeca-clone { overflow: hidden; }
+.cabeca-clone table { table-layout: fixed; }
+.cabeca-clone th { box-sizing: border-box; position: static; }
 table { border-collapse: collapse; width: 100%; }
 table.matriz { font-size: 12px; font-variant-numeric: tabular-nums; border-collapse: separate; border-spacing: 2px; }
 table.matriz th { font-weight: 500; color: var(--tinta-2); text-align: right; padding: 4px 8px; white-space: nowrap; }

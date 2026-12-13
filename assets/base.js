@@ -414,26 +414,57 @@
     }
   };
 
-  /* ------------------------------------- tabelas largas: barra de rolagem também em cima */
-  // Toda tabela dentro de .rolagem ganha uma barra espelhada acima dela, que só aparece quando a tabela é
-  // mais larga que a tela. Também mede a altura do topo para a barra de filtros ficar congelada logo abaixo.
-  function rolagemDupla(rol) {
-    const topo = el("div", { class: "rolagem-topo", "aria-hidden": "true" });
-    topo.append(el("div"));
-    rol.before(topo); rol._topo = topo;
+  /* ------------- tabelas largas: barra de rolagem também em cima e títulos das colunas congelados */
+  // Cada .rolagem ganha, logo acima, um bloco com uma barra de rolagem espelhada (só aparece quando a tabela é
+  // mais larga que a tela). Nas listas (table.lista) o bloco leva também uma cópia da linha de títulos, com as
+  // mesmas larguras, e fica congelado abaixo dos filtros: cobre os títulos originais e segue visível ao rolar.
+  // Clicar num título da cópia vale como clicar no original (ordena a lista).
+  function prepararRolagem(rol) {
+    const bloco = el("div", { class: "rolagem-fixa" });
+    const barra = el("div", { class: "rolagem-topo", "aria-hidden": "true" }); barra.append(el("div"));
+    const cabeca = el("div", { class: "cabeca-clone", "aria-hidden": "true" });
+    bloco.append(barra, cabeca); rol.before(bloco);
+    rol._fixa = { bloco, barra, cabeca, html: null };
     observadorRolagem.observe(rol);
-    topo.addEventListener("scroll", () => { if (rol.scrollLeft !== topo.scrollLeft) rol.scrollLeft = topo.scrollLeft; }, { passive: true });
-    rol.addEventListener("scroll", () => { if (topo.scrollLeft !== rol.scrollLeft) topo.scrollLeft = rol.scrollLeft; }, { passive: true });
+    const alinhar = (x) => { for (const e of [barra, cabeca, rol]) if (e.scrollLeft !== x) e.scrollLeft = x; };
+    barra.addEventListener("scroll", () => alinhar(barra.scrollLeft), { passive: true });
+    rol.addEventListener("scroll", () => alinhar(rol.scrollLeft), { passive: true });
+    cabeca.addEventListener("click", (e) => {
+      const th = e.target.closest("th"), linha = rol.querySelector(":scope > table.lista > thead > tr");
+      if (th && linha && linha.cells[th.cellIndex]) linha.cells[th.cellIndex].click();
+    });
   }
   function medirTela() {
+    const topo = document.querySelector(".topo"), fil = document.querySelector(".filtros");
+    const alturaTopo = topo ? topo.offsetHeight : 0;
+    const alturaFiltros = fil && getComputedStyle(fil).position === "sticky" ? fil.offsetHeight : 0;
+    document.documentElement.style.setProperty("--altura-topo", alturaTopo + "px");
+    document.documentElement.style.setProperty("--altura-fixa", alturaTopo + alturaFiltros + "px");
     for (const rol of document.querySelectorAll(".rolagem")) {
-      if (!rol._topo || rol._topo.nextElementSibling !== rol) { if (rol._topo) rol._topo.remove(); rolagemDupla(rol); }
-      const t = rol._topo, sobra = rol.scrollWidth - rol.clientWidth > 1;
-      t.hidden = !sobra;
-      if (sobra) { t.firstChild.style.width = rol.scrollWidth + "px"; t.scrollLeft = rol.scrollLeft; }
+      if (!rol._fixa || rol._fixa.bloco.nextElementSibling !== rol) { if (rol._fixa) rol._fixa.bloco.remove(); prepararRolagem(rol); }
+      const f = rol._fixa, sobra = rol.scrollWidth - rol.clientWidth > 1;
+      f.barra.hidden = !sobra;
+      if (sobra) f.barra.firstChild.style.width = rol.scrollWidth + "px";
+      const tabela = rol.querySelector(":scope > table.lista"), thead = tabela && tabela.tHead;
+      if (!thead || !thead.rows.length) { f.cabeca.hidden = true; f.bloco.classList.remove("congelado"); f.bloco.style.marginBottom = ""; }
+      else {
+        if (f.html !== thead.innerHTML || !f.cabeca.firstChild) {   // títulos mudaram (ordenação): refaz a cópia
+          f.html = thead.innerHTML;
+          const copia = el("table", { class: tabela.className }), t = thead.cloneNode(true);
+          for (const th of t.querySelectorAll("[tabindex]")) th.removeAttribute("tabindex");
+          copia.append(t); f.cabeca.replaceChildren(copia);
+        }
+        const copia = f.cabeca.firstChild, reais = thead.rows[0].cells, copias = copia.tHead.rows[0].cells;
+        copia.style.width = tabela.offsetWidth + "px";
+        for (let i = 0; i < reais.length && i < copias.length; i++) {
+          const w = reais[i].getBoundingClientRect().width + "px";
+          copias[i].style.width = w; copias[i].style.minWidth = w; copias[i].style.maxWidth = w;
+        }
+        f.cabeca.hidden = false; f.bloco.classList.add("congelado");
+        f.bloco.style.marginBottom = -thead.offsetHeight + "px";
+      }
+      f.barra.scrollLeft = rol.scrollLeft; f.cabeca.scrollLeft = rol.scrollLeft;
     }
-    const topo = document.querySelector(".topo");
-    if (topo) document.documentElement.style.setProperty("--altura-topo", topo.offsetHeight + "px");
   }
   let medida = 0;
   const observadorRolagem = new ResizeObserver(() => agendarMedida());
