@@ -1152,4 +1152,60 @@ export async function salvarVistoria(cfg, writes, opts = {}) {
   return { ok: true, atualizados: updates.length, criados: novos.length };
 }
 
+/* ----------------------------------------------------------- transcrições (aba oculta TRANSCRICOES) */
+// Substitui o Supabase. Mesmas colunas da tabela antiga; metadados guardados como JSON em texto.
+const ABA_TRANSCRICOES = "TRANSCRICOES";
+const CAMPOS_TRANSCRICAO = ["id", "criado_em", "usuario", "nome_arquivo", "referencia", "metadados", "texto"];
+const LIMITE_CELULA = 49000; // o Sheets aceita até 50.000 caracteres por célula
+
+function linhaParaTranscricao(r) {
+  const o = Object.fromEntries(CAMPOS_TRANSCRICAO.map((c, j) => [c, r[j] == null ? "" : String(r[j])]));
+  let metadados = {};
+  try { metadados = JSON.parse(o.metadados || "{}") || {}; } catch { metadados = {}; }
+  return { id: Number(o.id), criado_em: o.criado_em, usuario: o.usuario, nome_arquivo: o.nome_arquivo, referencia: o.referencia, metadados, texto: o.texto };
+}
+
+export async function lerTranscricoes(cfg) {
+  const token = await obterToken(cfg.saJson, "https://www.googleapis.com/auth/spreadsheets.readonly");
+  const valores = await lerAba(token, cfg.sheetSinistro, ABA_TRANSCRICOES);
+  return valores.slice(1).filter((r) => r.some((v) => v !== "")).map(linhaParaTranscricao);
+}
+
+export async function salvarTranscricao(cfg, registro) {
+  if (registro.texto.length > LIMITE_CELULA) throw new Error("Transcrição longa demais para salvar na planilha.");
+  const token = await obterToken(cfg.saJson, "https://www.googleapis.com/auth/spreadsheets");
+  // id sequencial = maior id existente + 1 (sem coluna de auto-incremento na planilha)
+  const ids = (await lerAba(token, cfg.sheetSinistro, ABA_TRANSCRICOES)).slice(1).map((r) => Number(r[0])).filter(Number.isFinite);
+  const id = (ids.length ? Math.max(...ids) : 0) + 1;
+  const linha = [id, new Date().toISOString(), registro.usuario, registro.nome_arquivo, registro.referencia, JSON.stringify(registro.metadados || {}), registro.texto];
+  // RAW: o texto transcrito nunca é interpretado como fórmula
+  const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${cfg.sheetSinistro}/values/${encodeURIComponent(ABA_TRANSCRICOES)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+    method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify({ values: [linha] }),
+  });
+  const j = await r.json(); if (j.error) throw new Error("gravação da transcrição: " + j.error.message);
+  return linhaParaTranscricao(linha);
+}
+
+// Edição (PATCH): só o dono ou administrador altera a linha. `montar(metadadosAtuais)` devolve
+// { referencia, texto, metadados }. Devolve null se o registro não existe ou não é do usuário.
+export async function atualizarTranscricao(cfg, id, usuario, admin, montar) {
+  const token = await obterToken(cfg.saJson, "https://www.googleapis.com/auth/spreadsheets");
+  const valores = await lerAba(token, cfg.sheetSinistro, ABA_TRANSCRICOES);
+  const idx = valores.findIndex((r, i) => i > 0 && Number(r[0]) === Number(id));
+  if (idx < 0) return null;
+  const atual = linhaParaTranscricao(valores[idx]);
+  if (!admin && atual.usuario !== usuario) return null;
+  const { referencia, texto, metadados } = montar(atual.metadados);
+  if (texto.length > LIMITE_CELULA) throw new Error("Transcrição longa demais para salvar na planilha.");
+  const linha = idx + 1; // lerAba começa na linha 1 da planilha; idx é a posição no array
+  const faixa = `${ABA_TRANSCRICOES}!E${linha}:G${linha}`; // colunas referencia, metadados, texto
+  const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${cfg.sheetSinistro}/values/${encodeURIComponent(faixa)}?valueInputOption=RAW`, {
+    method: "PUT", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify({ values: [[referencia, JSON.stringify(metadados), texto]] }),
+  });
+  const j = await r.json(); if (j.error) throw new Error("atualização da transcrição: " + j.error.message);
+  return { ...atual, referencia, texto, metadados };
+}
+
 export const _internos = { paraIso, isoParaBr, paraNumero, sinais, indexador, acharCol, colLetra, mapProcessoSiga };

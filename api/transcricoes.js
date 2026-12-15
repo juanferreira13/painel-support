@@ -1,4 +1,5 @@
 import { autenticarReq } from './_auth.js';
+import { lerTranscricoes, salvarTranscricao, atualizarTranscricao } from './_core.js';
 
 export const maxDuration = 60;
 const TIPOS = new Set(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg', 'audio/webm', 'audio/mp4', 'video/mp4']);
@@ -9,6 +10,8 @@ const corpo = async (req) => {
   for await (const p of req) { n += p.length; if (n > 4_000_000) throw new Error('Arquivo muito grande'); partes.push(p); }
   return JSON.parse(Buffer.concat(partes).toString('utf8'));
 };
+// data/hora do registro (novos: ISO; antigos vindos do Supabase: "2026-11-19 12:18:29.846554+00")
+const instante = (s) => Date.parse(String(s).replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1').replace(/\+00$/, 'Z')) || 0;
 // Dados do registro que a tela envia (no envio e na edição). Devolve { metadados } ou { erro }.
 const CAMPOS = ['envolvido', 'nome', 'placa', 'octa', 'telefone', 'data', 'analista', 'associado'];
 function lerMetadados(origem) {
@@ -22,25 +25,18 @@ function lerMetadados(origem) {
 export default async function handler(req, res) {
   const auth = await autenticarReq(req, process.env);
   if (!auth) return json(res, 401, { erro: 'Autenticação necessária.' });
-  const { SUPABASE_URL: url, GEMINI_API_KEY: gemini } = process.env;
-  const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key || (req.method === 'POST' && !gemini)) return json(res, 503, { erro: 'Transcrição ainda não configurada.' });
-  let origem;
-  try { origem = new URL(url); } catch { return json(res, 503, { erro: 'Configuração do banco inválida.' }); }
-  if (origem.protocol !== 'https:' || !origem.hostname.endsWith('.supabase.co')) return json(res, 503, { erro: 'Configuração do banco inválida.' });
+  const { GEMINI_API_KEY: gemini, GOOGLE_SERVICE_ACCOUNT_JSON: saJson, SHEET_SINISTRO: sheetSinistro } = process.env;
+  if (!saJson || !sheetSinistro || (req.method === 'POST' && !gemini)) return json(res, 503, { erro: 'Transcrição ainda não configurada.' });
+  const cfg = { saJson, sheetSinistro };
   const admins = new Set((process.env.TRANSCRICOES_ADMIN_USERS || '').split(',').map((s) => s.trim()).filter(Boolean));
   const admin = admins.has(auth.user);
-  const db = new URL('/rest/v1/transcricoes', origem);
-  // Chaves sb_secret não são JWTs: o gateway as recebe somente no apikey.
-  const headers = { apikey: key, 'content-type': 'application/json', ...(key.startsWith('sb_secret_') ? {} : { authorization: `Bearer ${key}` }) };
   try {
     if (req.method === 'GET') {
-      db.searchParams.set('select', 'id,criado_em,usuario,nome_arquivo,referencia,metadados,texto');
-      db.searchParams.set('order', 'criado_em.desc'); db.searchParams.set('limit', '200');
-      if (!admin) db.searchParams.set('usuario', `eq.${auth.user}`);
-      const resposta = await fetch(db, { headers });
-      if (!resposta.ok) throw new Error('Banco indisponível');
-      return json(res, 200, { registros: await resposta.json(), administrador: admin });
+      const visiveis = (await lerTranscricoes(cfg))
+        .filter((r) => admin || r.usuario === auth.user)
+        .sort((a, b) => instante(b.criado_em) - instante(a.criado_em))
+        .slice(0, 200);
+      return json(res, 200, { registros: visiveis, administrador: admin });
     }
     if (req.method !== 'POST' && req.method !== 'PATCH') return json(res, 405, { erro: 'Método não permitido.' });
     if (!String(req.headers?.['content-type'] || '').toLowerCase().startsWith('application/json')) return json(res, 415, { erro: 'Envie JSON.' });
@@ -56,27 +52,11 @@ export default async function handler(req, res) {
       if (texto.length > 100_000) return json(res, 400, { erro: 'Transcrição longa demais.' });
       const lidos = lerMetadados(dados.metadados);
       if (lidos.erro) return json(res, 400, { erro: lidos.erro });
-      const alvo = new URL(db);
-      alvo.searchParams.set('id', `eq.${id}`);
-      if (!admin) alvo.searchParams.set('usuario', `eq.${auth.user}`);
-      const busca = new URL(alvo); busca.searchParams.set('select', 'id,metadados');
-      const achado = await fetch(busca, { headers });
-      if (!achado.ok) throw new Error('Banco indisponível');
-      const atual = (await achado.json())[0];
-      if (!atual) return json(res, 404, { erro: 'Transcrição não encontrada.' });
-      const anterior = atual.metadados || {};
-      const metadados = { ...lidos.metadados, editado_em: new Date().toISOString(), editado_por: auth.user };
-      if (anterior.duracao) metadados.duracao = anterior.duracao;
-      const mudanca = { texto, referencia: String(dados.referencia || '').slice(0, 200), metadados };
-      const salvo = await fetch(alvo, { method: 'PATCH', headers: { ...headers, prefer: 'return=representation' }, body: JSON.stringify(mudanca) });
-      if (!salvo.ok) {
-        const detalhe = await salvo.text().catch(() => '');
-        console.error('Supabase recusou a edição; HTTP', salvo.status, detalhe.slice(0, 200));
-        if (/permission denied/i.test(detalhe) || salvo.status === 401 || salvo.status === 403)
-          return json(res, 502, { erro: 'O banco ainda não permite editar. Rode no Supabase: grant update on public.transcricoes to service_role;' });
-        throw new Error('A edição não pôde ser salva.');
-      }
-      const registro = (await salvo.json())[0];
+      const registro = await atualizarTranscricao(cfg, id, auth.user, admin, (anterior) => {
+        const metadados = { ...lidos.metadados, editado_em: new Date().toISOString(), editado_por: auth.user };
+        if (anterior.duracao) metadados.duracao = anterior.duracao; // a duração medida no envio não muda na edição
+        return { referencia: String(dados.referencia || '').slice(0, 200), texto, metadados };
+      });
       if (!registro) return json(res, 404, { erro: 'Transcrição não encontrada.' });
       return json(res, 200, { registro });
     }
@@ -120,8 +100,7 @@ export default async function handler(req, res) {
     const duracao = String(dados.metadados?.duracao || '');
     if (/^(\d{1,2}:)?\d{1,3}:\d{2}$/.test(duracao)) metadados.duracao = duracao;
     const registro = { usuario: auth.user, nome_arquivo: String(dados.nome || 'Áudio').slice(0, 200), referencia: String(dados.referencia || '').slice(0, 200), metadados, texto };
-    const salvo = await fetch(db, { method: 'POST', headers: { ...headers, prefer: 'return=representation' }, body: JSON.stringify(registro) });
-    if (!salvo.ok) throw new Error('A transcrição não pôde ser salva.');
-    return json(res, 201, { registro: (await salvo.json())[0] });
+    const salvo = await salvarTranscricao(cfg, registro);
+    return json(res, 201, { registro: salvo });
   } catch (e) { return json(res, 502, { erro: e.message || 'Falha na transcrição.' }); }
 }
