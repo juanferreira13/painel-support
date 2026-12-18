@@ -127,6 +127,7 @@
       dataCampo: "dataEvento",   // filtro de período dos reguladores = DATA EVENTO (coluna AA do SGA)
       analistaCampo: "reguladorAnalista",    // regulador analista (casado por ID EXTERNO no integrador)
       temMatriz: true,
+      graficosOcultos: ["especiais", "status"],   // sem status exclusivos e sem por status (SGA)
       soSetorProprio: true,   // BI considera só processos ainda no setor reguladores (setor atual no SIGA); os que migraram ficam na planilha mas saem do BI
 
       // Etapa da vistoria inicial: engloba várias tarefas. Casamento tolerante
@@ -160,12 +161,11 @@
         { rot: "Cidade", key: "cidade", classe: "fixo" },
         { rot: "Oficina", key: "oficina" },
         { rot: "Vistoria inicial", key: "dataRegulagem", classe: "fixo", tipo: "data", editavel: true },
-        { rot: "Responsável pela vistoria", key: "responsavelVistoria" },
         { rot: "DATA AUTORIZADO", key: "dataAutorizado", classe: "fixo", tipo: "data" },
         { rot: "Dias atraso SIGA", key: "diasAtrasoSiga", classe: "num" },
         { rot: "Dias úteis autoriz.", key: "diasUteisAutorizado", classe: "num" },
         { rot: "Classif. negativa", key: "classif" },
-        { rot: "Mês ref.", key: "mesReferencia", classe: "fixo" },
+        { rot: "Mês ref.", key: "competencia", classe: "fixo", tipo: "mes" },
         COL_SIGA, COL_SGA,
       ],
     },
@@ -224,6 +224,53 @@
         COL_SIGA, COL_SGA,
       ],
     },
+  };
+
+  /* De onde vem cada filtro dos dashboards: texto do "?" ao lado do nome do filtro. Cada fonte = planilha, aba,
+     campo (título da coluna) e letra da coluna; "quando" separa as fontes do mesmo filtro. Se uma coluna mudar de
+     lugar na planilha o painel continua achando pelo título, mas a letra precisa ser corrigida aqui. */
+  const GERENCIAL = "GERENCIAL SINISTRO v2";
+  const fonteDe = (aba, planilha = GERENCIAL) => (campo, coluna, quando) => ({ planilha, aba, campo, coluna, quando });
+  const SGA = fonteDe("SGA"), INTEGRACAO = fonteDe("INTEGRAÇÃO");
+  const ABERTOS = "Processos abertos no SIGA", DEMAIS = "Demais processos";
+  const DATAS = {
+    dataComunicado: SGA("DATA COMUNICADO EVENTO", "K", "Data comunicado"),
+    dataAutorizado: SGA("DATA DA AUTORIZACAO", "M", "Data autorização"),
+    dataEvento: SGA("DATA EVENTO", "AA", "Data evento"),
+  };
+  const FONTES = {
+    setor: { de: [fonteDe("TAREFAS")("SETOR", "B")], obs: "O setor é achado pela tarefa do processo (aba INTEGRAÇÃO, coluna X). Sem processo aberto no SIGA, aparece SEM SETOR SIGA; os negados entram em ANALISTAS ou VIDROS." },
+    fsiga: { de: [INTEGRACAO("STATUS SIGA", "F", "Abertos no SIGA, negados e fila de entrada"), SGA("STATUS SIGA", "AK", "Processos encerrados")] },
+    fsga: { de: [SGA("STATUS SGA", "S")], obs: "Os processos em EXCLUIR só aparecem quando essa opção é marcada." },
+    cobertura: { de: [INTEGRACAO("Cobertura", "J", ABERTOS), SGA("TIPO EVENTO", "B", DEMAIS)] },
+    evento: { de: [INTEGRACAO("EVENTO SIGA", "AC", ABERTOS), SGA("MOTIVO EVENTO", "C", DEMAIS)] },
+    competencia: { de: [SGA("COMPETENCIA", "AJ")] },
+    cidade: { de: [SGA("ASSOCIADO CIDADE", "F")] },
+    uf: { de: [SGA("ASSOCIADO ESTADO", "G")] },
+    tarefa: { de: [INTEGRACAO("TAREFA SIGA", "X")], obs: "Só os processos abertos no SIGA têm tarefa." },
+    oficina: { de: [fonteDe("OFICINAS")("Nome fantasia", "B", "Oficina com cadastro"), SGA("NOME FANTASIA OFICINA", "U", "Sem cadastro"), INTEGRACAO("Oficina", "S", "Sem cadastro e em branco no SGA")],
+      obs: "O cadastro é achado pelo CNPJ da oficina (aba SGA, coluna W)." },
+    reguladorAnalista: { de: [fonteDe("REGULADORES", "REGULADORES v2")("REGULADOR ANALISTA ou ID EXTERNO", "AP, AX ou AU", "Processos do setor Reguladores"),
+      fonteDe("BASE REGULADOR ANALISTA")("REGULADOR ANALISTA", "B", "Se estiver em branco"), SGA("ID EXTERNO", "AD", "Demais processos")] },
+    busca: { de: [INTEGRACAO("Numero", "A", "Protocolo SIGA"), SGA("PROTOCOLO", "A", "Protocolo SGA"), SGA("NOME ASSOCIADO ou NOME TERCEIRO", "D ou H", "Nome e terceiro"), INTEGRACAO("Placa", "K", "Placa")],
+      obs: "A placa só é encontrada nos processos abertos no SIGA, negados ou na fila de entrada." },
+  };
+  const FONTES_PESSOA = {
+    analistas: { de: [SGA("ANALISTA RESPONSAVEL", "J")] },
+    reguladores: { de: [SGA("VISTORIADOR", "T")] },
+    consultores: { de: [fonteDe("OFICINAS")("Consultor Tecnico", "P", "Oficina com cadastro"), SGA("consultor tecnico", "V", "Oficina sem cadastro")], obs: "O cadastro é achado pelo CNPJ da oficina (aba SGA, coluna W)." },
+  };
+  GS.fonteFiltro = (cfg, id) => {
+    if (id === "pessoa") return FONTES_PESSOA[cfg.chave];
+    if (id === "dataCampo") return { de: Object.values(DATAS) };
+    if (id === "dataDe" || id === "dataAte") {
+      if (!cfg.dataCampo) return { de: Object.values(DATAS), obs: "Usa a data escolhida em “Data por”." };
+      const fonte = { de: [{ ...DATAS[cfg.dataCampo], quando: "" }] };
+      if (cfg.chave === "reguladores") fonte.obs = "Nos cards de análises o período usa a data da análise (aba SGA, coluna L) e, no de vistorias, a data da vistoria (aba BASE VISTORIA INICIAL, coluna C).";
+      return fonte;
+    }
+    if (id === "tarefa" && cfg.etapa) return { ...FONTES.tarefa, obs: FONTES.tarefa.obs + " “" + cfg.etapa.rotulo + "” reúne vistoria inicial, comunicar autorização e analisar carro reserva." };
+    return FONTES[id];
   };
 
   GS.ORDEM_SETORES = ["analistas", "reguladores", "consultores"];        // setores com dashboard de equipe

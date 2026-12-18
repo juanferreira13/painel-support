@@ -16,7 +16,7 @@
   const casa = (v, x) => (Array.isArray(v) ? v.includes(x) : v === x);
   const alterna = (arr, k) => { const i = arr.indexOf(k); if (i >= 0) arr.splice(i, 1); else arr.push(k); };
   const porArr = (arr, ...vals) => { arr.length = 0; for (const v of vals) arr.push(v); };
-  const CAMPOS_MULTI = ["pessoa", "reguladorAnalista", "setor", "fsiga", "fsga", "evento", "cobertura", "marca", "modelo", "uf", "cidade", "cooperativa", "oficina", "consultor", "tarefa", "competencia", "motivoNeg"];
+  const CAMPOS_MULTI = ["pessoa", "reguladorAnalista", "setor", "fsiga", "fsga", "evento", "cobertura", "marca", "modelo", "uf", "cidade", "cooperativa", "oficina", "tarefa", "competencia", "motivoNeg"];
   // Estilo do popover de múltipla seleção (injetado uma vez, pra não mexer no estilo.css).
   function garantirEstiloMulti() {
     if (document.getElementById("gs-multi-css")) return;
@@ -647,17 +647,28 @@
   // Fábrica de filtros de múltipla seleção, reutilizável (barra dos dashboards e página de Oficinas).
   // `w` é o container onde cada campo é anexado; os controles ficam em `estado._multi[id]`.
   // Devolve `campoMulti` (cria um campo) e `fecharPopovers` (fecha os popovers abertos).
-  function criadorMulti(w, estado, aoMudar) {
+  // `ajudaDe(id)` (opcional) devolve de onde vem a informação do filtro; com ela o nome do campo ganha um "?".
+  function criadorMulti(w, estado, aoMudar, ajudaDe) {
     garantirEstiloMulti();
     if (!estado._multi) estado._multi = {};
     const popovers = [];
     const fecharPopovers = (menos) => { for (const p of popovers) if (p !== menos) p.fechar(); };
+    // Campo da barra: nome (com o "?") e controle. O label aponta para o controle pelo id; o "?" não o aciona.
+    function rotularCampo(id, rotulo, controle, classe) {
+      controle.id = "filtro-" + id;
+      const lab = el("label", { class: "campo" + (classe ? " " + classe : ""), for: controle.id });
+      const nome = el("span", { class: "campo-nome" }, rotulo);
+      const fonte = ajudaDe && ajudaDe(id);
+      if (fonte) { nome.append(botaoAjuda(rotulo, fonte, () => fecharPopovers())); if (!controle.hasAttribute("aria-label")) controle.setAttribute("aria-label", rotulo); }
+      lab.append(nome);
+      return lab;
+    }
     // `arr` é o array do estado, mutado no lugar; o 1º par ["", "Todos"] é só o rótulo do "sem filtro".
     // `aoAlterar` (opcional) roda a cada mudança, antes do aoMudar (ex.: Estado recompõe Cidade).
     function campoMulti(id, rotulo, pares, arr, aoAlterar) {
-      const lab = el("label", { class: "campo campo-multi" }, rotulo);
       const cx = el("div", { class: "multi" });
       const botao = el("button", { type: "button", class: "multi-botao", "aria-haspopup": "true", "aria-expanded": "false" });
+      const lab = rotularCampo(id, rotulo, botao, "campo-multi");
       const pop = el("div", { class: "multi-pop", role: "group", "aria-label": rotulo });
       pop.hidden = true;
       const listaOpc = el("div", { class: "multi-lista" });
@@ -710,25 +721,63 @@
       estado._multi[id] = ctrl;
       cx.append(botao, pop); lab.append(cx); w.append(lab);
     }
-    return { campoMulti, fecharPopovers };
+    return { campoMulti, fecharPopovers, rotularCampo };
+  }
+  // "?" ao lado do nome do filtro: abre um quadro com a planilha, a aba e o campo de onde vem a informação.
+  let fecharAjuda = () => {};
+  function botaoAjuda(rotulo, fonte, aoAbrir) {
+    const b = el("button", { type: "button", class: "ajuda-botao", "aria-label": "De onde vem: " + rotulo, "aria-haspopup": "dialog", "aria-expanded": "false", title: "De onde vem esta informação" }, "?");
+    b.addEventListener("click", () => {
+      const aberto = b.getAttribute("aria-expanded") === "true";
+      fecharAjuda(); aoAbrir();
+      if (aberto) return;
+      const q = el("div", { class: "ajuda-quadro", role: "dialog", "aria-label": "De onde vem: " + rotulo, tabindex: "-1" });
+      q.append(el("strong", null, rotulo));
+      for (const f of fonte.de) {
+        if (f.quando) q.append(el("p", { class: "ajuda-quando" }, f.quando));
+        const dl = el("dl");
+        for (const [t, v] of [["Planilha", f.planilha], ["Aba", f.aba], ["Campo", f.campo + " (coluna " + f.coluna + ")"]]) dl.append(el("dt", null, t), el("dd", null, v));
+        q.append(dl);
+      }
+      if (fonte.obs) q.append(el("p", { class: "ajuda-obs" }, fonte.obs));
+      b.closest(".filtros").append(q);
+      // abaixo do "?" e sempre dentro da janela; sem espaço embaixo, abre para cima
+      const r = b.getBoundingClientRect(), altura = q.offsetHeight, abaixo = window.innerHeight - r.bottom - 18;
+      q.style.left = Math.max(12, Math.min(r.left - 12, document.documentElement.clientWidth - q.offsetWidth - 12)) + "px";
+      if (altura > abaixo && r.top > abaixo) { q.style.maxHeight = r.top - 18 + "px"; q.style.top = Math.max(12, r.top - 6 - altura) + "px"; }
+      else { q.style.maxHeight = abaixo + "px"; q.style.top = r.bottom + 6 + "px"; }
+      b.setAttribute("aria-expanded", "true");
+      const fora = (ev) => { if (!q.contains(ev.target) && ev.target !== b) fecharAjuda(); };
+      const tecla = (ev) => { if (ev.key === "Escape") { fecharAjuda(); b.focus(); } };
+      const rolou = () => fecharAjuda();
+      fecharAjuda = () => {
+        q.remove(); b.setAttribute("aria-expanded", "false"); fecharAjuda = () => {};
+        document.removeEventListener("mousedown", fora); document.removeEventListener("keydown", tecla);
+        window.removeEventListener("scroll", rolou); window.removeEventListener("resize", rolou);
+      };
+      document.addEventListener("mousedown", fora); document.addEventListener("keydown", tecla);
+      window.addEventListener("scroll", rolou); window.addEventListener("resize", rolou);
+      q.focus({ preventScroll: true });
+    });
+    return b;
   }
   function construirFiltros(cfg, dados, estado, aoMudar) {
     const sec = el("section", { class: "filtros", "aria-label": "Filtros" });
     const w = el("div", { class: "largura" });
     const selects = {};
     estado._multi = {};
-    const { campoMulti, fecharPopovers } = criadorMulti(w, estado, aoMudar);
+    const { campoMulti, fecharPopovers, rotularCampo } = criadorMulti(w, estado, aoMudar, (id) => GS.fonteFiltro(cfg, id));
     function campoSelect(id, rotulo, pares, valorAtual, onChange) {
-      const lab = el("label", { class: "campo" }, rotulo);
       const s = el("select");
+      const lab = rotularCampo(id, rotulo, s);
       s.replaceChildren(...pares.map(([v, t]) => el("option", { value: v }, t)));
       s.value = valorAtual === null ? "*" : valorAtual;
       s.addEventListener("change", onChange || aoMudar);
       lab.append(s); selects[id] = s; w.append(lab);
     }
     function campoData(id, rotulo, valorAtual, onChange) {
-      const lab = el("label", { class: "campo" }, rotulo);
       const inp = el("input", { type: "date", min: "2015-01-01", max: "2099-12-31" });
+      const lab = rotularCampo(id, rotulo, inp);
       inp.value = valorAtual || "";
       inp.addEventListener("change", onChange || aoMudar);
       lab.append(inp); selects[id] = inp; w.append(lab);
@@ -816,8 +865,6 @@
         multiDin("evento", "Evento", () => [["", "Todos"], ...distintoPer("evento").map((s) => [s, s])], estado.evento);
         multiDin("cobertura", "Tipo de evento", () => [["", "Todas"], ...distintoPer("cobertura").map((s) => [s, s])], estado.cobertura);
         campoMulti("cidade", "Cidade", paresCidade(), estado.cidade);
-        multiDin("cooperativa", "Cooperativa", () => [["", "Todas"], ...distintoPer("cooperativa").map((s) => [s, s])], estado.cooperativa);
-        if (cfg.chave !== "consultores") multiDin("consultor", "Consultor comercial", () => [["", "Todos"], ...distintoPer("consultor").map((s) => [s, s])], estado.consultor);
       } else if (cfg.modelo === "regulacao") {
         const listaRegAna = dados.listas.reguladoresAnalistas || [];
         const regAnaPresentes = () => new Set(noPeriodo().map((p) => norm(p.reguladorAnalista)));
@@ -847,7 +894,7 @@
     campoData("dataAte", "Até", estado.dataAte, aoMudarComDin);
     const busca = el("input", { type: "search", placeholder: "protocolo, nome, terceiro ou placa" });
     busca.value = estado.busca || "";
-    const labB = el("label", { class: "campo" }, "Buscar"); labB.append(busca); w.append(labB);
+    const labB = rotularCampo("busca", "Buscar", busca); labB.append(busca); w.append(labB);
     selects.busca = busca;
     let timer = 0;
     busca.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(aoMudar, 180); });
@@ -862,7 +909,7 @@
     limpar.addEventListener("click", () => {
       for (const k of CAMPOS_MULTI) if (Array.isArray(estado[k])) estado[k].length = 0;
       Object.assign(estado, { situacao: null, pend: "", statusRegulacao: "", busca: "", dataDe: "", dataAte: "",
-                              soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, oficinaSemConsultor: false, soEtapa: false, soAtrasados: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false });
+                              soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, oficinaSemConsultor: false, soEtapa: false, soAtrasados: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, analiseOrcFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false });
       for (const id in estado._multi) estado._multi[id].sincroniza();
       for (const k in selects) { const s = selects[k]; if (s.tagName === "INPUT") s.value = ""; }
       aoMudar();
@@ -937,7 +984,6 @@
         const tn = cfg.etapa ? tarefaBI(p, cfg) : (p.tarefa || "");
         if (!casa(estado.tarefa, tn) && !casa(estado.tarefa, p.tarefa || "")) return false;
       }
-      if (temFil(estado.consultor) && !casa(estado.consultor, p.consultor || "")) return false;
       if (estado.dataDe && (p[dcampo] || "") < estado.dataDe) return false;
       if (estado.dataAte && (p[dcampo] || "") > estado.dataAte) return false;
       if (estado.soDivergente && !divergente(p)) return false;
@@ -1080,8 +1126,8 @@
     dados = limitarSetor(dados);
     // Campos de filtro multivalorados (Onda 3): arrays — [] = sem filtro.
     const estado = { pessoa: [], reguladorAnalista: [], regDim: "orcamentista", situacao: null, pend: "", statusRegulacao: "", busca: "", setor: [], fsiga: [], fsga: (cfg.fsgaPadrao || []).slice(),
-                     evento: [], cobertura: [], marca: [], modelo: [], uf: [], cidade: [], cooperativa: [], oficina: [], consultor: [], tarefa: [], competencia: [], motivoNeg: [], dataCampo: "dataComunicado", dataDe: "", dataAte: "",
-                     soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, oficinaSemConsultor: false, soEtapa: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false };
+                     evento: [], cobertura: [], marca: [], modelo: [], uf: [], cidade: [], cooperativa: [], oficina: [], tarefa: [], competencia: [], motivoNeg: [], dataCampo: "dataComunicado", dataDe: "", dataAte: "",
+                     soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, oficinaSemConsultor: false, soEtapa: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, analiseDiaFiltro: null, analiseOrcFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false };
 
     const botoesVidros = [];   // botões "Só vidros" (marca/modelo) — sincronizados com estado.soVidros
 
@@ -1144,10 +1190,11 @@
       grade.append(...[cards.evento, cards.cobertura, (cfg.porTarefa ? cards.tarefaG : cards.cidade), cards.tarefaPessoa, cards.matriz].filter(Boolean).map((c) => c.c));
       if (cfg.temOficinas) { cards.oficinas = cartao("", "Oficinas por consultor técnico", "Quantidade de oficinas cadastradas por consultor. Clique para filtrar; em “(não preenchido)” abre a lista das oficinas sem consultor, para ver e exportar."); grade.append(cards.oficinas.c); }
     } else if (cfg.modelo === "regulacao") {
-      cards.status = cartao("cinco", "Por status (SGA)", "Distribuição pelo status no SGA. Clique para filtrar.");
+      if (!oculto("status")) cards.status = cartao("cinco", "Por status (SGA)", "Distribuição pelo status no SGA. Clique para filtrar.");
       cards.cidade = cartao("cinco", "Por cidade", "Principais cidades dos processos. Clique para filtrar.");
       cards.vistoriasMes = cartao("sete", "Vistorias iniciais por dia e regulador", "Data informada na base de vistoria inicial.");
-      cards.analisesDia = cartao("sete", "Análises por dia e regulador", "Data e responsável da base de reguladores analistas.");
+      cards.analisesDia = cartao("cinco", "Análises por dia e regulador", "Data e responsável da base de reguladores analistas.");
+      cards.analisesOrc = cartao("sete", "Análises por dia e regulador orçamentista", "Data da análise do regulador (SGA, coluna L) e vistoriador (SGA, coluna T). Segue o período e o filtro Reg. orçamentista; clique numa célula para ver as análises.");
       cards.analisesMes = cartao("sete", "Análises por mês e regulador", "Clique em uma célula para ver as análises e filtrar os processos atuais.");
       function filtroMesDiario(card, rotulo) {
         card.mes = GS.isoDia(new Date()).slice(0, 7);
@@ -1158,6 +1205,7 @@
         card.seletorMes.addEventListener("change", () => { card.mes = card.seletorMes.value; atualizar(); });
       }
       filtroMesDiario(cards.analisesDia, "Mês das análises diárias");
+      filtroMesDiario(cards.analisesOrc, "Mês das análises por orçamentista");
       filtroMesDiario(cards.vistoriasMes, "Mês das vistorias diárias");
       cards.detalheAnalises = el("div", { class: "detalhe-analises" });
       cards.analisesMes.c.append(cards.detalheAnalises);
@@ -1165,9 +1213,11 @@
       cards.vistoriasMes.c.append(cards.detalheVistorias);
       cards.detalheAnalisesDia = el("div", { class: "detalhe-analises" });
       cards.analisesDia.c.append(cards.detalheAnalisesDia);
-      grade.append(cards.analisesDia.c, cards.analisesMes.c, cards.vistoriasMes.c, cards.status.c, cards.cidade.c);
-      if (cfg.etapa) { cards.etapa = cartao("cinco", "Etapa · " + cfg.etapa.rotulo.toLowerCase(), "Quantos processos aguardando em cada tarefa da etapa (sem finalizados/negados). Clique numa barra para filtrar."); grade.append(cards.etapa.c); }
-      if (cfg.temMatriz) { cards.matriz = cartao("sete", "Status no SIGA × status no SGA", "Quantos eventos em cada combinação."); grade.append(cards.matriz.c); }
+      cards.detalheAnalisesOrc = el("div", { class: "detalhe-analises" });
+      cards.analisesOrc.c.append(cards.detalheAnalisesOrc);
+      if (cfg.etapa) cards.etapa = cartao("cinco", "Etapa · " + cfg.etapa.rotulo.toLowerCase(), "Quantos processos aguardando em cada tarefa da etapa (sem finalizados/negados). Clique numa barra para filtrar.");
+      if (cfg.temMatriz) cards.matriz = cartao("", "Status no SIGA × status no SGA", "Quantos eventos em cada combinação.");
+      grade.append(...[cards.analisesDia, cards.analisesOrc, cards.analisesMes, cards.cidade, cards.vistoriasMes, cards.etapa, cards.status, cards.matriz].filter(Boolean).map((c) => c.c));
       cards.tarefaOrc = cartao("", "Tarefa × Regulador orçamentista", "Processos em cada tarefa por orçamentista — sem finalizados/negados. Clique numa célula para filtrar.");
       grade.append(cards.tarefaOrc.c);
     } else { // geral (sinistro)
@@ -1281,14 +1331,16 @@
           alterna(estado.pessoa, k); sincFiltros(); atualizar();
         }, estado, "pessoa", 20);
       } else if (cfg.modelo === "regulacao") {
-        barrasPorCampo(cards.status.corpo, linhasStatus, (p) => p.statusSga || "", null, (k) => { alterna(estado.fsga, k); sincFiltros(); atualizar(); }, estado, "fsga", 12);
+        // matriz larga rola dentro do próprio card, sem alargar a página
+        const comRolagem = (card) => { const cx = el("div", { class: "rolagem" }); card.corpo.replaceChildren(cx); return cx; };
+        if (cards.status) barrasPorCampo(cards.status.corpo, linhasStatus, (p) => p.statusSga || "", null, (k) => { alterna(estado.fsga, k); sincFiltros(); atualizar(); }, estado, "fsga", 12);
         if (cards.cidade) barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, (k) => { alterna(estado.cidade, k); sincFiltros(); atualizar(); }, estado, "cidade", 12);
         if (cards.etapa) {
           const aguardando = linhas.filter((p) => naEtapa(p, cfg) && !p._concluido && !p._negado);
           barrasPorCampo(cards.etapa.corpo, aguardando, (p) => p.tarefa || "", null, (k) => { alterna(estado.tarefa, k); sincFiltros(); atualizar(); }, estado, "tarefa", 8);
         }
         if (cards.vistoriasMes) {
-          const casaPessoa = (r, arr) => !temFil(arr) || (Array.isArray(arr) ? arr : [arr]).some((x) => norm(r.pessoa) === norm(x));
+          const casaPessoa = (r, arr) => !temFil(arr) || (Array.isArray(arr) ? arr : [arr]).some((x) => norm(r.pessoa || "(sem responsável)") === norm(x));
           const historico = (lista, pessoas) => (lista || []).filter((r) => (!estado.dataDe || r.data >= estado.dataDe) && (!estado.dataAte || r.data <= estado.dataAte) && casaPessoa(r, pessoas));
           const unicos = (lista, pessoas) => [...new Map(historico(lista, pessoas).map((r) => [r.protocolo + '|' + r.data + '|' + r.pessoa, r])).values()];
           const v = unicos(dados.vistorias, estado.pessoa), a = unicos(dados.analises, estado.reguladorAnalista);
@@ -1309,17 +1361,19 @@
             const regs = vistDia.filter((r) => r.data === data && (r.pessoa || 'Não informado') === pessoa);
             detalheRegistros(cards.detalheVistorias, regs, `${regs.length} vistoria(s) · ${dataBr(data)} · ${pessoa}`, 'Data da vistoria', () => { estado.vistoriaFiltro = null; atualizar(); });
           } else cards.detalheVistorias.replaceChildren();
-          const analDia = atualizarMesDiario(cards.analisesDia, dados.analises, a);
-          G.matriz(cards.analisesDia.corpo, analDia, (p) => p.data, (p) => p.pessoa || 'Não informado', (data, pessoa) => {
-            const f = estado.analiseDiaFiltro;
-            estado.analiseDiaFiltro = f && f.data === data && f.pessoa === pessoa ? null : { data, pessoa };
-            atualizar();
-          }, 'Data', 'Regulador analista', (data, pessoa) => !!estado.analiseDiaFiltro && estado.analiseDiaFiltro.data === data && estado.analiseDiaFiltro.pessoa === pessoa);
-          if (estado.analiseDiaFiltro) {
-            const { data, pessoa } = estado.analiseDiaFiltro;
-            const regs = analDia.filter((r) => r.data === data && (r.pessoa || 'Não informado') === pessoa);
-            detalheRegistros(cards.detalheAnalisesDia, regs, `${regs.length} análise(s) · ${dataBr(data)} · ${pessoa}`, 'Data da análise', () => { estado.analiseDiaFiltro = null; atualizar(); });
-          } else cards.detalheAnalisesDia.replaceChildren();
+          // análises de cada dia do mês escolhido; `filtro` = campo do estado com a célula selecionada
+          function analisesPorDia(card, detalhe, todas, filtradas, filtro, rotulo) {
+            const doMes = atualizarMesDiario(card, todas, filtradas);
+            const sel = (data, pessoa) => { const f = estado[filtro]; return !!f && f.data === data && f.pessoa === pessoa; };
+            G.matriz(comRolagem(card), doMes, (p) => p.data, (p) => p.pessoa || 'Não informado', (data, pessoa) => { estado[filtro] = sel(data, pessoa) ? null : { data, pessoa }; atualizar(); }, 'Data', rotulo, sel);
+            detalhe.replaceChildren();
+            if (!estado[filtro]) return;
+            const { data, pessoa } = estado[filtro];
+            const regs = doMes.filter((r) => sel(r.data, r.pessoa || 'Não informado'));
+            detalheRegistros(detalhe, regs, `${regs.length} análise(s) · ${dataBr(data)} · ${pessoa}`, 'Data da análise', () => { estado[filtro] = null; atualizar(); });
+          }
+          analisesPorDia(cards.analisesDia, cards.detalheAnalisesDia, dados.analises, a, 'analiseDiaFiltro', 'Regulador analista');
+          analisesPorDia(cards.analisesOrc, cards.detalheAnalisesOrc, dados.analisesOrc, unicos(dados.analisesOrc, estado.pessoa), 'analiseOrcFiltro', 'Reg. orçamentista');
           G.matriz(cards.analisesMes.corpo, a, (p) => p.data.slice(0, 7), (p) => p.pessoa, (mes, pessoa) => {
             const f = estado.analiseFiltro;
             estado.analiseFiltro = f && f.mes === mes && f.pessoa === pessoa ? null : { mes, pessoa };
@@ -1341,10 +1395,10 @@
             cards.detalheAnalises.append(titulo, el('p', { class: 'sub' }, 'A lista geral mostra apenas os processos atualmente disponíveis neste setor.'), limpar, rolagem);
           }
         }
-        if (cards.matriz) G.matriz(cards.matriz.corpo, linhasStatus, (p) => p.statusSiga, (p) => p.statusSga, (a, b) => { porArr(estado.fsiga, a); porArr(estado.fsga, b); sincFiltros(); atualizar(); });
+        if (cards.matriz) G.matriz(comRolagem(cards.matriz), linhasStatus, (p) => p.statusSiga, (p) => p.statusSga, (a, b) => { porArr(estado.fsiga, a); porArr(estado.fsga, b); sincFiltros(); atualizar(); });
         if (cards.tarefaOrc) {
           const base = linhas.filter((p) => !p._concluido && !p._negado);
-          G.matriz(cards.tarefaOrc.corpo, base, (p) => tarefaBI(p, cfg), (p) => p.responsavel || "", (a, b) => { porArr(estado.tarefa, a); porArr(estado.pessoa, b); sincFiltros(); atualizar(); }, "Tarefa", "Orçamentista");
+          G.matriz(comRolagem(cards.tarefaOrc), base, (p) => tarefaBI(p, cfg), (p) => p.responsavel || "", (a, b) => { porArr(estado.tarefa, a); porArr(estado.pessoa, b); sincFiltros(); atualizar(); }, "Tarefa", "Orçamentista");
         }
       } else { // geral (sinistro)
         const eixo = [...new Set(linhas.map((p) => p.competencia).filter(Boolean))].sort();
@@ -1398,7 +1452,7 @@
       if (!ativo || consultando || document.hidden || salvando || emEdicao()) return;
       consultando = true;
       try {
-        const assinatura = (d) => JSON.stringify([d.processos.filter((p) => !p._historico), d.listas, d.analises, d.vistorias, d.processos.length, d.gerado && d.gerado.iso]);
+        const assinatura = (d) => JSON.stringify([d.processos.filter((p) => !p._historico), d.listas, d.analises, d.analisesOrc, d.vistorias, d.processos.length, d.gerado && d.gerado.iso]);
         const anterior = assinatura(dados);
         await GS.DB.atualizar();
         if (!ativo || salvando || emEdicao()) return;

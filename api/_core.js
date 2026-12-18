@@ -767,7 +767,7 @@ export async function carregarTudo(cfg) {
     }
   }
   // Reúne dados de cada item SGA pela chave composta, sem misturar associado e terceiro.
-  const getSga = indexador(sga[0] || []), itensSga = new Map(), analisesSga = [], terceirosPorProtocolo = new Map();
+  const getSga = indexador(sga[0] || []), itensSga = new Map(), analisesSga = [], analisesOrc = [], hojeBr = hojeSaoPaulo(), terceirosPorProtocolo = new Map();
   const colDataAnalise = (sga[0] || []).findIndex((v) => norm(v).replace(/[^A-Z0-9]/g, '') === 'DATADAANALISEDOREGULADOR');
   const colDataAutoriz = (sga[0] || []).findIndex((v) => norm(v).replace(/[^A-Z0-9]/g, '') === 'DATADAAUTORIZACAO');
   for (const linha of sga.slice(1)) {
@@ -776,7 +776,11 @@ export async function carregarTudo(cfg) {
     if (k) { const a = itensSga.get(k) || []; a.push(linha); itensSga.set(k, a); }
     const pessoa = nomeValido(g('ID EXTERNO'));
     const data = colDataAnalise >= 0 ? paraIso(linha[colDataAnalise]) : '';
-    if (k && pessoa && data) analisesSga.push({ protocolo: k, pessoa, data });
+    const conta = k && data && norm(g('STATUS SGA', 'SITUACAO EVENTO', 'SITUAÇÃO EVENTO')) !== 'EXCLUIR';   // EXCLUIR não entra em nenhum número
+    if (conta && pessoa) analisesSga.push({ protocolo: k, pessoa, data });
+    // mesma data (coluna L), pelo regulador orçamentista = VISTORIADOR (coluna T); sem nome -> "Não informado" no card.
+    // Data depois de hoje é erro de digitação no SGA e fica de fora.
+    if (conta && data <= hojeBr) analisesOrc.push({ protocolo: k, pessoa: limpo(g('VISTORIADOR')), data });
     // nome do terceiro por protocolo (coluna NOME TERCEIRO do SGA) p/ busca e lista
     const protTerc = norm(g('PROTOCOLO')), nomeTerc = trim(g('NOME TERCEIRO'));
     if (protTerc && nomeTerc) { const s = terceirosPorProtocolo.get(protTerc) || new Set(); s.add(nomeTerc); terceirosPorProtocolo.set(protTerc, s); }
@@ -998,6 +1002,14 @@ export async function carregarTudo(cfg) {
   for (const p of processos) {
     const i = (linhasSgaPorChave.get(chaveProcesso(p.protocoloSga, p.cobertura, p.nome)) || [])[0];
     p.competencia = (i ? competenciaDaLinha(i) : "") || (p.dataComunicado ? p.dataComunicado.slice(0, 7) : "");
+    if (!i) continue;
+    // Campo em branco no processo: completa com a linha dele no SGA. A aba REGULADORES não traz DATA EVENTO nem
+    // CIDADE, e os processos dos outros setores e os negados do SGA chegavam sem orçamentista e sem regulador analista.
+    const g = (...n) => getSga(sga[i], ...n);
+    if (!p.dataEvento) p.dataEvento = paraIso(g("DATA EVENTO"));
+    if (!trim(p.cidade)) p.cidade = trim(g("ASSOCIADO CIDADE"));
+    if (!trim(p.responsavel)) p.responsavel = limpo(g("VISTORIADOR"));
+    if (!trim(p.reguladorAnalista)) p.reguladorAnalista = nomeValido(g("ID EXTERNO"));
   }
 
   // Visão Sinistro = a aba SGA inteira: 1 item por linha, como o relatório do SGA. As linhas que já são processo
@@ -1082,7 +1094,7 @@ export async function carregarTudo(cfg) {
     ? { iso: dataRegistro.toISOString(), br: dataRegistro.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) }
     : { iso: '', br: 'Não informado' };
   return { processos, listas, gerado, ultimoRegistro: ultimoRegistro(sga, integracao),
-    analises: analisesSga.length ? analisesSga : analises, vistorias, baseProcessos, statusExtra, historicoSga };
+    analises: analisesSga.length ? analisesSga : analises, analisesOrc, vistorias, baseProcessos, statusExtra, historicoSga };
 }
 
 /** Histórico do Sinistro em colunas: { campos, linhas, padrao } (cada linha = valores na ordem de campos).

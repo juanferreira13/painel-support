@@ -245,7 +245,7 @@
         const j = await r.json();
         if (!j || j.configurado === false || !Array.isArray(j.processos)) throw new Error("sem dados ao vivo");
         LIVE = { processos: j.processos, listas: Object.assign({}, LISTAS_DEMO, j.listas || {}), gerado: j.gerado || GS.GERADO,
-                 analises: j.analises || [], vistorias: j.vistorias || [], statusExtra: Array.isArray(j.statusExtra) ? j.statusExtra : [] };
+                 analises: j.analises || [], analisesOrc: j.analisesOrc || [], vistorias: j.vistorias || [], statusExtra: Array.isArray(j.statusExtra) ? j.statusExtra : [] };
         GS.PAPEL = j.papel || null;
         GS.PERMITIDOS = Array.isArray(j.permitidos) && j.permitidos.length ? j.permitidos : null;
         GS.FONTE = j.fonte || { tipo: "sheets", rotulo: "Dados ao vivo (Sheets)", live: true };
@@ -311,7 +311,7 @@
         if (hist && hist.length) { processos.push(...hist); statusExtra = []; historico = true; }
       }
       return { chave, processos, statusExtra, historico, baseSga, gerado: GS.GERADO, fonte: GS.FONTE, listas: GS.DB.listas,
-               analises: live ? live.analises : [], vistorias: live ? live.vistorias : [] };
+               analises: live ? live.analises : [], analisesOrc: live ? live.analisesOrc : [], vistorias: live ? live.vistorias : [] };
     },
     // Grava o preenchimento. Ao vivo: POST /api/salvar (grava a Data da Vistoria
     // Inicial no Sheets). Demo: só o overlay local. Sempre reflete no overlay.

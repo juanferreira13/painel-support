@@ -114,6 +114,34 @@ test('orçamentista, Rafael, nome fantasia e produção vêm das colunas nomeada
   } finally { globalThis.fetch = original; }
 });
 
+test('análises por orçamentista usam VISTORIADOR e a data da análise; campos em branco vêm da linha do SGA', async () => {
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const saJson = { client_email: 'teste@example.invalid', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+  const cab = ['PROTOCOLO','TIPO EVENTO','NOME ASSOCIADO','ASSOCIADO CIDADE','D A T A D A A N A L I S E D O R E G U L A D O R','STATUS SGA','VISTORIADOR','ID EXTERNO','DATA EVENTO'];
+  const abas = {
+    SIGA: [['PROTOCOLO SIGA','PROTOCOLO SGA','SETOR','Cobertura','Nome'], ['2026-1','42','REGULADORES','ASSOCIADO','Maria']],
+    REGULADORES: [['PROTOCOLO SIGA','PROTOCOLO','Cobertura','Nome','REGULADOR SGA','CIDADE','DATA EVENTO'], ['2026-1','42','ASSOCIADO','Maria','','','']],
+    'SGA!A:AL': [cab,
+      ['42','ASSOCIADO','Maria','BRASILIA','17/11/2026','AUTORIZADO','LUIZ','RAFAEL','10/11/2026'],
+      ['43','ASSOCIADO','José','GAMA','18/11/2025','NEGADO','ANA','','11/11/2025'],
+      ['44','ASSOCIADO','Rita','GAMA','18/11/2025','FINALIZADO','NÃO INFORMADO','','11/11/2025'],
+      ['45','ASSOCIADO','Davi','GAMA','18/11/2025','EXCLUIR','LUIZ','RAFAEL','11/11/2025'],
+      ['46','ASSOCIADO','Caio','GAMA','29/10/2202','FINALIZADO','LUIZ','','11/11/2025'],
+      ['47','ASSOCIADO','Nina','GAMA','00/00/0000','FINALIZADO','LUIZ','','11/11/2025']],
+  };
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => String(url).includes('oauth2.googleapis.com') ? { json: async () => ({ access_token: 'teste' }) } :
+    { json: async () => ({ values: abas[decodeURIComponent(String(url).split('/values/')[1].split('?')[0])] || [] }) };
+  try {
+    const r = await carregarTudo({ saJson, sheetSinistro: 'gerencial', sheetReguladores: 'reguladores' });
+    assert.deepEqual(r.analisesOrc.map(({ pessoa, data }) => [pessoa, data]), [['LUIZ', '2026-11-17'], ['ANA', '2025-11-18'], ['', '2025-11-18']]);
+    assert.deepEqual(r.analises.map(({ pessoa, data }) => [pessoa, data]), [['RAFAEL', '2026-11-17']]);
+    const p = r.processos.find((x) => x.protocoloSiga === '2026-1');
+    assert.deepEqual([p.responsavel, p.reguladorAnalista, p.cidade, p.dataEvento], ['LUIZ', 'RAFAEL', 'BRASILIA', '2026-11-10']);
+    assert.equal(r.processos.find((x) => x.protocoloSga === '43').responsavel, 'ANA');
+  } finally { globalThis.fetch = original; }
+});
+
 test('papel desconhecido não concede acesso gerencial', () => {
   const header = 'Basic ' + Buffer.from('usuario:senha').toString('base64');
   assert.equal(autenticar(header, { VIEW_USERS: JSON.stringify({ usuario: { senha: 'senha', papel: 'desconhecido' } }) }), null);
