@@ -147,6 +147,11 @@
   const STATUS_EXCLUSIVO = ["EXCLUIR", "ONLINE", "NOTIFICADO"];
   const statusExclusivoDe = (p) => { const s = GS.semAcento(p.statusSga).trim(); return STATUS_EXCLUSIVO.includes(s) ? s : ""; };
   const ehStatusExclusivo = (p) => !!statusExclusivoDe(p);
+  // EXCLUIR (status SGA) não entra em nenhum número do painel (indicadores, gráficos, matrizes, tabelas e
+  // lista). Continua só no card "Status exclusivos do SGA" e no indicador EXCLUIR dos Analistas, e volta
+  // à lista quando escolhido (clique no card ou EXCLUIR no filtro Status SGA).
+  const ehExcluir = (p) => statusExclusivoDe(p) === "EXCLUIR";
+  const pedeExcluir = (estado) => estado.fexcl === "EXCLUIR" || (temFil(estado.fsga) && [].concat(estado.fsga).some((s) => GS.semAcento(s).trim() === "EXCLUIR"));
   const divergente = (p) => {
     const siga = statusComparavel(p.statusSiga), sga = statusComparavel(p.statusSga);
     return !!siga && !!sga && siga !== sga && !statusSemComparacao.has(siga) && !statusSemComparacao.has(sga);
@@ -910,6 +915,7 @@
       // quando o card "Status exclusivos do SGA" é clicado (estado.fexcl) ou quando escolhidos no Status SGA.
       if (estado.fexcl) { if (statusExclusivoDe(p) !== estado.fexcl) return false; }
       else if (excluiExclusivos && ehStatusExclusivo(p) && !(temFil(estado.fsga) && casa(estado.fsga, p.statusSga))) return false;
+      else if (!estado._comExclusivos && ehExcluir(p) && !(temFil(estado.fsga) && casa(estado.fsga, p.statusSga))) return false;
       if (cfg.modelo === "geral" && temFil(estado.setor) && !casa(estado.setor, p.setor)) return false;
       // filtros de atributo (multivalorados) — valem em qualquer dashboard (gráfico, matriz ou seleção)
       if (temFil(estado.fsiga) && !casa(estado.fsiga, p.statusSiga)) return false;
@@ -1111,7 +1117,7 @@
     if (!oculto("especiais")) {
       // Card universal: todo dashboard pode conferir (e isolar) os status exclusivos do SGA.
       cards.especiais = cfg.modelo === "geral" || dados.baseSga
-        ? cartao('cinco', 'Status exclusivos do SGA', 'EXCLUIR, ONLINE e NOTIFICADO (já contados nos demais gráficos e indicadores). Clique para ver só esses processos.')
+        ? cartao('cinco', 'Status exclusivos do SGA', 'EXCLUIR fica fora dos demais gráficos e indicadores; ONLINE e NOTIFICADO entram neles. Clique para ver só esses processos.')
         : cartao('cinco', 'Status exclusivos do SGA', 'EXCLUIR, ONLINE e NOTIFICADO ficam fora dos demais gráficos e indicadores. Clique para ver só esses processos.');
       grade.append(cards.especiais.c);
     }
@@ -1359,7 +1365,8 @@
       }
       listaProcessos(listaCard.corpo, linhasTabela, cfg, estado, aoEditarCelula);
       for (const s of listaCard.c.querySelectorAll(".lista-sub")) {
-        const totalTabela = `${nf.format(linhasTabela.length)} de ${nf.format(dados.processos.length)} processos, conforme os filtros acima.`;
+        const totalBase = pedeExcluir(estado) ? dados.processos.length : dados.processos.filter((p) => !ehExcluir(p)).length;
+        const totalTabela = `${nf.format(linhasTabela.length)} de ${nf.format(totalBase)} processos, conforme os filtros acima.`;
         s.textContent = acompanharDiretoria
           ? `${totalTabela} Acompanhamento da Diretoria; fora dos indicadores de produção dos reguladores.`
           : totalTabela;
@@ -1430,13 +1437,19 @@
       const contagem = new Map();
       const proprios = dados.baseSga ? linhas : linhas.filter((p) => !p._analistasSGA);
       for (const p of proprios) { const s = norm(p.statusSga) || 'Não informado'; contagem.set(s, (contagem.get(s) || 0) + 1); }
+      // EXCLUIR fica fora dos números, mas o indicador dele continua com a quantidade (seguindo os demais filtros).
+      const comExcluir = !pedeExcluir(estado);
+      if (comExcluir) {
+        const nEx = aplicarFiltros(dados.processos, cfg, dados, Object.assign({}, estado, { _comExclusivos: true })).filter((p) => ehExcluir(p) && (dados.baseSga || !p._analistasSGA)).length;
+        if (nEx) contagem.set("EXCLUIR", nEx);
+      }
       const alertas = [
         indicadorAlerta("semAnalista", "Sem analista", proprios.filter((p) => !norm(p.analista)), estado, atualizar, "info", "var(--serio)"),
         indicadorAlerta("soDivergente", "Status divergente", proprios.filter(divergente), estado, atualizar, "info", "var(--critico)"),
         indicadorAlerta("semParticipacao", "Sem participação", proprios.filter((p) => !(p.participacao > 0)), estado, atualizar, "dinheiro", "var(--critico)"),
         indicadorAlerta("semAutorizacao", "Vidros sem data de autorização", linhas.filter(semAutorizacaoVidros), estado, atualizar, "atraso", "var(--critico)"),
       ];
-      return [...[...contagem].sort((a, b) => b[1] - a[1]).map(([s, n]) => indicadorFixo(s, nf.format(n), 'processos no SGA', 'info')), ...alertas];
+      return [...[...contagem].sort((a, b) => b[1] - a[1]).map(([s, n]) => indicadorFixo(s, nf.format(n), comExcluir && s === "EXCLUIR" ? 'fora dos demais números' : 'processos no SGA', 'info')), ...alertas];
     }
     if (cfg.modelo === "pendencia") {
       const n = { "PREENCHER": 0, "ATRASADO": 0, "EM DIA": 0, "CONCLUÍDO": 0, "SEM TAREFA": 0 };
@@ -1606,7 +1619,7 @@
   function janelaOficinasSemConsultor(dados, aoVerOficina) {
     const porDoc = new Map();
     for (const p of dados.processos) {
-      if (p._negado || p._concluido) continue;   // negados e finalizados não contam
+      if (p._negado || p._concluido || ehExcluir(p)) continue;   // negados, finalizados e EXCLUIR não contam
       const k = docDigitos(p.cnpj); if (!k) continue;
       (porDoc.get(k) || porDoc.set(k, []).get(k)).push(p);
     }

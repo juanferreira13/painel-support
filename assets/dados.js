@@ -337,7 +337,9 @@
     // Resumo para o hero. Chame depois de garantir() (o início aguarda a fonte).
     resumo() {
       const overlay = LIVE ? {} : lerOverlay();
-      const lista = (LIVE ? LIVE.processos : BASE).map((p) => aplicarOverlay(Object.assign({}, p), overlay));
+      // EXCLUIR (status SGA) fica fora de todos os números do painel
+      const lista = (LIVE ? LIVE.processos : BASE).map((p) => aplicarOverlay(Object.assign({}, p), overlay))
+        .filter((p) => String(p.statusSga || "").trim().toUpperCase() !== "EXCLUIR");
       const total = lista.length;
       const porSetor = { analistas: lista.filter(GRUPOS.analistas).length, reguladores: lista.filter(GRUPOS.reguladores).length, consultores: lista.filter(GRUPOS.consultores).length };
       const aPreencher = LIVE ? 0 : lista.filter((p) => GRUPOS.analistas(p) || GRUPOS.consultores(p)).filter((p) => !GS.norm(p.situacao)).length;

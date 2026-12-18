@@ -971,7 +971,8 @@ export async function carregarTudo(cfg) {
       // difere — então não conta como divergência de oficina no painel.
       if (!trim(p.oficinaSga) && candidatas[0].oficina) { p.oficinaSga = candidatas[0].oficina; p._oficinaSgaCadastro = true; }
       const chave = doc(p.cnpj) + '|' + (p.protocoloSiga || p.protocoloSga);
-      if (!contados.has(chave)) { contados.add(chave); candidatas[0].quantidade = (candidatas[0].quantidade || 0) + 1; }
+      // "Processos vinculados" da página Oficinas: EXCLUIR (status SGA) não conta
+      if (norm(p.statusSga) !== "EXCLUIR" && !contados.has(chave)) { contados.add(chave); candidatas[0].quantidade = (candidatas[0].quantidade || 0) + 1; }
     } else if (doc(p.cnpj)) p.consultorTecnico = "";
   }
   marcarDuplicadosConsultores(processos);
