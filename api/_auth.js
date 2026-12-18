@@ -9,8 +9,9 @@
  *   VIEW_USER       (legado, opcional) usuário admin — padrão "support"
  *   VIEW_PASSWORD   (legado, opcional) senha do admin → papel "gerencial" (vê tudo)
  *
- * Cada papel enxerga só os dashboards/dados do(s) seu(s) setor(es). "gerencial"
- * (Larissa/coordenação) vê o gerencial e os três setores.
+ * Cada papel enxerga só os dashboards do(s) seu(s) setor(es) (menu). Todos os papéis
+ * recebem a mesma base de dados (aba SGA inteira), para os números baterem entre telas.
+ * "gerencial" (Larissa/coordenação) vê o gerencial e os três setores.
  * ------------------------------------------------------------------------- */
 
 // papel -> chaves de setor permitidas (as mesmas chaves de GRUPOS em dados.js)

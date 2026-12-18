@@ -293,11 +293,9 @@
     atualizar: () => garantirFonte(true),
     async carregar(chave) {
       const live = await garantirFonte();
-      // Base do SGA (~21 mil): quem pode ver o Sinistro vê a MESMA base (aba SGA inteira + processos do SIGA) em
-      // todos os dashboards; cada setor só muda os gráficos e filtros. Quem só tem acesso a um setor continua
-      // vendo só os processos do próprio setor (o servidor não manda o resto).
-      const podeSinistro = !GS.PERMITIDOS || GS.PERMITIDOS.includes("sinistro");
-      const baseSga = !!live && podeSinistro && ["sinistro", "analistas", "reguladores", "consultores"].includes(chave);
+      // Base do SGA (~21 mil): todos os papéis veem a MESMA base (aba SGA inteira + processos do SIGA) em
+      // todos os dashboards; cada setor só muda os gráficos e filtros. Assim os números batem entre as telas.
+      const baseSga = !!live && ["sinistro", "analistas", "reguladores", "consultores"].includes(chave);
       const filtro = baseSga ? GRUPOS.sinistro : (GRUPOS[chave] || (() => true));
       const overlay = live ? {} : lerOverlay();
       const fonte = live ? live.processos : BASE;
