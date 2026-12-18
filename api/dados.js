@@ -62,12 +62,14 @@ export default async function handler(req, res) {
     }
     const { processos, listas, gerado, ultimoRegistro, analises, vistorias, statusExtra, historicoSga } = cache.dados;
     if (new URL(req.url || "/", "http://x").searchParams.get("historico")) {
-      // histórico completo do SGA: só para quem vê o dashboard do Sinistro
-      return json(res, 200, { gerado, historico: permitidos.includes("sinistro") ? historicoEmColunas(historicoSga) : null });
+      // histórico completo do SGA: para qualquer papel com acesso a algum setor (mesma base em todas as telas)
+      return json(res, 200, { gerado, historico: permitidos.length ? historicoEmColunas(historicoSga) : null });
     }
     // "Atualizado em" do topo = última mudança nos dados de SGA e INTEGRAÇÃO (impressão digital guardada em
     // _ATUALIZACAO_INTEGRADOR, ver carregarTudo); sem ela, a modificação da planilha no Drive.
-    const saida = processos.filter(vePermitido);
+    // Qualquer papel com acesso a algum setor recebe a MESMA base (aba SGA inteira + processos do SIGA), para
+    // que os números batam em todos os dashboards. Quem não tem papel nenhum já recebe 401 acima.
+    const saida = permitidos.length ? processos : processos.filter(vePermitido);
     // statusExtra = fechados (cancelado/arquivado) só p/ os gráficos de status; permissão pelos _grupos.
     const vePermitidoExtra = (p) => permitidos.some((k) => (p._grupos || []).includes(k));
     const saidaExtra = (statusExtra || []).filter(vePermitidoExtra);
