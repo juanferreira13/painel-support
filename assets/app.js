@@ -191,9 +191,20 @@
   // Oficina em branco num dos lados (o SGA não traz oficina p/ consultores/analistas) é
   // ausência, NÃO divergência — não marca processo autorizado/consistente como divergente.
   const oficinaDivergente = (p) => {
-    if (p._oficinaSgaCadastro) return false;   // oficina SGA veio do cadastro (mesmo CNPJ do SIGA) = mesma oficina, só o nome difere
-    const a = oficinaNormalizada(p.oficina), b = oficinaNormalizada(p.oficinaSga);
-    return !!a && !!b && a !== b;
+    const a = oficinaNormalizada(p.oficina);
+    if (!a) return false;
+    if (p._oficinaSgaCadastro) {
+      // Oficina SGA veio do cadastro pelo CNPJ (o SGA não trouxe nome): a oficina do SIGA diverge
+      // se o nome dela não é o nome (razão social ou fantasia) cadastrado para esse mesmo CNPJ.
+      const d = docDigitos(p.cnpj);
+      const nomes = (d && GS.DB && GS.DB.listas && GS.DB.listas.oficinas || [])
+        .filter((o) => docDigitos(o.cnpj) === d)
+        .flatMap((o) => [oficinaNormalizada(o.nome), oficinaNormalizada(o.fantasia)]).filter(Boolean);
+      if (!nomes.length) return false;
+      return !nomes.some((n) => n === a || n.includes(a) || a.includes(n));
+    }
+    const b = oficinaNormalizada(p.oficinaSga);
+    return !!b && a !== b;
   };
   // Nome fantasia da oficina de um processo: prioriza o cadastro (aba OFICINAS) casando por CNPJ
   // -> nome curto e padronizado; sem cadastro, cai p/ a oficina SGA e depois a SIGA (que às vezes
