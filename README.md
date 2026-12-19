@@ -51,7 +51,7 @@ os dois; os analistas veem só **Comissão Analistas** e os reguladores só **Co
 - **Vistorias (dos dois)** — planilha ANALISTAS (`SHEET_VISTORIAS`, só leitura; `api/_vistorias.js`), uma aba "VISTORIA
   PRESENCIAL" por mês; a do mês corrente não traz o mês no nome. Conta a linha com DATA REALIZADA no mês da aba, como nos
   quadros da própria planilha; sem analista (ou regulador) ela não entra e aparece num aviso. Vistoria sem DATA REALIZADA
-  também não entra; o aviso dela só aparece na tela dos reguladores. O primeiro nome vira o nome
+  também não entra, sem aviso. O primeiro nome vira o nome
   completo quando só uma pessoa da base tem aquele nome.
 
 A coordenação informa, edita ou apaga a data de admissão clicando nela, na tabela da comissão.

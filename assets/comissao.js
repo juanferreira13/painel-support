@@ -301,13 +301,14 @@
     const comRolagem = (card) => { let r = card.corpo.querySelector(".rolagem"); if (!r) { r = el("div", { class: "rolagem" }); card.corpo.replaceChildren(r); } return r; };
     const aviso = (classe, texto, ...extra) => { const a = el("div", { class: "aviso " + classe }); a.append(GS.svgIcone(GS.ICONES[classe === "atencao" ? "atraso" : "info"], classe === "atencao" ? "var(--aviso)" : "var(--verde-600)", 18), el("p", null, texto), ...extra); return a; };
 
-    // o que ficou de fora da contagem de vistorias do mês, com a placa para achar a linha na planilha
+    // o que ficou de fora da contagem de vistorias do mês, com a placa para achar a linha na planilha. Sem data realizada
+    // não vira aviso, a pedido da coordenação
     function notasVistoria() {
       const aba = dados.abasVistoria[estado.mes], rot = mesRotulo(estado.mes), um = (l) => l.length === 1;
       if (dados.vistoriasErro) return [aviso("atencao", "Não foi possível ler a planilha de vistorias agora. Os valores abaixo estão sem as vistorias.")];
       if (!aba) return [aviso("info", `A planilha de vistorias não tem vistorias de ${rot}.`)];
       const nota = (lista, motivo) => (lista.length ? [aviso("info", `${plural(lista.length, "vistoria", "vistorias")} da aba “${aba.aba}” ${um(lista) ? "está" : "estão"} ${motivo} e não ${um(lista) ? "entra" : "entram"} em ${rot}: ${lista.join(", ")}.`)] : []);
-      return [...nota(aba.semPessoa, `sem ${campoPessoa.toLowerCase()}`), ...(ehAnalista ? [] : nota(aba.semData, "sem data realizada")), ...nota(aba.foraDoMes, "com data de outro mês")];
+      return [...nota(aba.semPessoa, `sem ${campoPessoa.toLowerCase()}`), ...nota(aba.foraDoMes, "com data de outro mês")];
     }
 
     // eventos do mês sem analista no SGA, para a coordenação achar e corrigir; a entrada de novo processo fica de fora
@@ -355,7 +356,6 @@
           ["Total da comissão", R$(soma(linhas, "total")), `${R$(v$.vistoriaReguladores)} por vistoria`, "dinheiro"]);
       }
       notas.push(...notasVistoria());
-      if (mesAberto && !ehAnalista) notas.push(aviso("info", "Mês em andamento: os valores mudam até o fim do mês."));
       avisos.replaceChildren(...notas);
       resumo.replaceChildren(...ind.map((i) => H.indicadorFixo(...i)));
       // uma linha só (analistas): o estilo calcula a letra pelo valor mais comprido, para nunca passar da borda
