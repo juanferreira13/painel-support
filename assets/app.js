@@ -164,7 +164,7 @@
   const negadoEmAlgumSistema = (p) => statusNorm(p.statusSiga) === "NEGADO" || statusNorm(p.statusSga) === "NEGADO";
   const motivoNegativaValido = (v) => !!norm(v) && !["NAO INFORMADO", "N/A", "NA", "#N/A", "-", "0"].includes(statusNorm(v));
   const negadoSemMotivo = (p) => negadoEmAlgumSistema(p) && !motivoNegativaValido(p.classif);
-  // Matriz do Sinistro: CANCELADO e ARQUIVADO com as variações (CONSIDERAR, DESCONSIDERAR, POR COTA) num grupo só.
+  // Matriz SIGA × SGA do Sinistro e dos Analistas: CANCELADO e ARQUIVADO com as variações (CONSIDERAR, DESCONSIDERAR, POR COTA) num grupo só.
   const grupoStatus = (v) => { const s = statusNorm(v); return s.startsWith("CANCELADO") ? "CANCELADOS" : s.startsWith("ARQUIVADO") ? "ARQUIVADOS" : v; };
   const rotuloCompetencia = (c) => (/^\d{4}-\d{2}$/.test(c) ? c.slice(5, 7) + "/" + c.slice(0, 4) : c);
   const acompanhamentoDiretoria = (p) => ["LAUDO DO COMITE", "ANALISAR PARECER DO COMITE"].includes(statusNorm(p.tarefa));
@@ -1236,7 +1236,7 @@
       if (!oculto("cobertura")) cards.cobertura = cartao("cinco", "Por tipo de evento", "Associado, terceiro ou patrimonial. Clique para filtrar.");
       if (cfg.porTarefa) cards.tarefaG = cartao("cinco", "Por tarefa", "Processos em cada tarefa. Clique para filtrar.");
       else cards.cidade = cartao("cinco", "Por cidade", "Principais cidades dos processos. Clique para filtrar.");
-      if (!oculto("matriz")) cards.matriz = cartao(cfg.matrizLarga ? "" : "sete", "Status no SIGA × status no SGA", "Cruzamento dos status. Em branco no SIGA indica ausência de status na fonte; clique numa célula para filtrar.");
+      if (!oculto("matriz")) cards.matriz = cartao(cfg.matrizLarga ? "" : "sete", "Status no SIGA × status no SGA", "Cruzamento dos status, com todos os cancelados e todos os arquivados agrupados. Em branco no SIGA indica ausência de status na fonte; clique numa célula para filtrar.");
       if (cfg.matrizTarefaPessoa) cards.tarefaPessoa = cartao("", "Tarefas × " + cfg.rotulo.toLowerCase(),
         "Processos com tarefa no SIGA: cada linha é uma tarefa e cada coluna um " + singular(cfg).toLowerCase() + ". Clique numa célula para filtrar.");
       grade.append(...[cards.evento, cards.cobertura, (cfg.porTarefa ? cards.tarefaG : cards.cidade), cards.tarefaPessoa, cards.matriz].filter(Boolean).map((c) => c.c));
@@ -1325,6 +1325,13 @@
       };
       return { ativa, clicar };
     }
+    // Matriz SIGA × SGA com cancelados e arquivados agrupados; a célula filtra por todos os status do grupo.
+    function matrizStatusAgrupada(corpo, linhas, rotA, rotB, comCores) {
+      const doGrupo = (campo) => (rot) => { const s = new Set(); for (const p of linhas) if (grupoStatus(p[campo]) === rot) s.add(p[campo]); return s.size ? [...s] : [rot]; };
+      const umSo = (v) => (v === "CANCELADOS" ? "CANCELADO" : v === "ARQUIVADOS" ? "ARQUIVADO" : v);
+      const m = celulaFiltra("fsiga", "fsga", doGrupo("statusSiga"), doGrupo("statusSga"), grupoStatus);
+      G.matriz(corpo, linhas, (p) => grupoStatus(p.statusSiga), (p) => grupoStatus(p.statusSga), m.clicar, rotA, rotB, m.ativa, comCores ? (a, b) => classeStatusMatriz(umSo(a), umSo(b)) : null);
+    }
     let pulosDe = null;   // os pulos só mudam quando os dados mudam (não dependem dos filtros)
 
     function atualizar() {
@@ -1400,7 +1407,7 @@
         if (cards.evento) barrasPorCampo(cards.evento.corpo, linhas, (p) => p.evento || "", null, togFil("evento"), estado, "evento", 12);
         if (cards.cobertura) barrasPorCampo(cards.cobertura.corpo, linhas, (p) => p.cobertura || "", null, togFil("cobertura"), estado, "cobertura", 12);
         if (cards.cidade) barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFil("cidade"), estado, "cidade", 12);
-        if (cards.matriz) { const m = celulaFiltra("fsiga", "fsga"); G.matriz(cards.matriz.corpo, linhasStatus, (p) => p.statusSiga, (p) => p.statusSga, m.clicar, "Status SIGA", "Status SGA", m.ativa, classeStatusMatriz); }
+        if (cards.matriz) matrizStatusAgrupada(cards.matriz.corpo, linhasStatus, "Status SIGA", "Status SGA", true);
         if (cards.tarefaPessoa) {
           const comTarefa = linhas.filter((p) => norm(p.tarefa));
           const caixa = el("div", { class: "rolagem" }); cards.tarefaPessoa.corpo.replaceChildren(caixa);
@@ -1480,9 +1487,7 @@
         barrasPorCampo(cards.estado.corpo, linhas, (p) => p.uf || "", null, togFiltro("uf"), estado, "uf", 14);
         barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFiltro("cidade"), estado, "cidade", 12);
         barrasPorCampo(cards.coop.corpo, linhas, (p) => p.cooperativa || "", (dados.listas.cooperativas || []).slice(), togFiltro("cooperativa"), estado, "cooperativa");
-        const statusDoGrupo = (campo, rot) => { const s = new Set(); for (const p of linhasStatus) if (grupoStatus(p[campo]) === rot) s.add(p[campo]); return s.size ? [...s] : [rot]; };
-        const m = celulaFiltra("fsiga", "fsga", (a) => statusDoGrupo("statusSiga", a), (b) => statusDoGrupo("statusSga", b), grupoStatus);
-        G.matriz(cards.matriz.corpo, linhasStatus, (p) => grupoStatus(p.statusSiga), (p) => grupoStatus(p.statusSga), m.clicar, null, null, m.ativa);
+        matrizStatusAgrupada(cards.matriz.corpo, linhasStatus);
         motivosNegativa(cards.motivos.corpo, linhas, estado, (k) => { alterna(estado.motivoNeg, k); sincFiltros(); atualizar(); });
       }
       listaProcessos(listaCard.corpo, linhasTabela, cfg, estado, aoEditarCelula);
