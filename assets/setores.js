@@ -142,6 +142,8 @@
           ["NECESSIDADE DE CARRO RESERVA", "Analisar carro reserva"],
         ],
       },
+      // tarefas que são a mesma com nomes diferentes no SIGA (sem acento, em maiúsculas -> nome no filtro e nos cards)
+      tarefasIguais: { "VERIFICAR PENDENCIA": "Verificar Pendência na Regulação", "VERIFICAR PENDENCIA NA REGULACAO": "Verificar Pendência na Regulação" },
       ordemPadrao: "diasAtrasoSiga",   // lista ordena por dias em atraso SIGA (não pela data de abertura)
       // único setor que mantém preenchimento (os demais atualizam só o SGA).
       // Fase 2: só a Data da Vistoria Inicial — é o único campo sem lugar no SGA e
@@ -162,6 +164,8 @@
         { rot: "Cidade", key: "cidade", classe: "fixo" },
         { rot: "Oficina", key: "oficina" },
         { rot: "Vistoria inicial", key: "dataRegulagem", classe: "fixo", tipo: "data", editavel: true },
+        // só aparece com esta tarefa no filtro; dois cliques abrem a janela para escolher o nome (aba BASE VISTORIA INICIAL, coluna D)
+        { rot: "Regularizado por", key: "regularizadoPor", classe: "fixo", editavel: "lista", soComTarefa: "Verificar Pendência na Regulação" },
         { rot: "DATA AUTORIZADO", key: "dataAutorizado", classe: "fixo", tipo: "data" },
         { rot: "Dias atraso SIGA", key: "diasAtrasoSiga", classe: "num" },
         { rot: "Dias úteis autoriz.", key: "diasUteisAutorizado", classe: "num" },
@@ -269,7 +273,7 @@
       if (cfg.chave === "reguladores") fonte.obs = "Nos cards de análises o período usa a data da análise (aba SGA, coluna L) e, no de vistorias, a data da vistoria (aba BASE VISTORIA INICIAL, coluna C). Com uma célula deles marcada, a lista mostra os processos dela.";
       return fonte;
     }
-    if (id === "tarefa" && cfg.etapa) return { ...FONTES.tarefa, obs: FONTES.tarefa.obs + " “" + cfg.etapa.rotulo + "” reúne vistoria inicial, comunicar autorização e analisar carro reserva." };
+    if (id === "tarefa" && cfg.etapa) return { ...FONTES.tarefa, obs: FONTES.tarefa.obs + " “" + cfg.etapa.rotulo + "” reúne vistoria inicial, comunicar autorização e analisar carro reserva. “Verificar Pendência na Regulação” inclui também “Verificar Pendencia”." };
     return FONTES[id];
   };
 

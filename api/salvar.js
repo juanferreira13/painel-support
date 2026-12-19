@@ -1,13 +1,16 @@
 /* ------------------------------------------------------------------------- *
- * /api/salvar — grava a DATA DA VISTORIA INICIAL dos reguladores no Sheets.
+ * /api/salvar — grava no Sheets o que os reguladores preenchem no painel.
  *
  * POST { registros: [{ protocolo, campo, valor }] }
- * Só processa campo === "dataRegulagem" (ISO aaaa-mm-dd). Escreve na aba
- * BASE VISTORIA INICIAL do gerencial (coluna DATA DA ANALISE), casando por
- * PROTOCOLO SIGA — o integrador propaga sozinho para a aba VISTORIA INICIAL.
+ * Campos: "dataRegulagem" (data da vistoria inicial, ISO aaaa-mm-dd), "responsavelVistoria" e
+ * "regularizadoPor" (um nome da lista, ou vazio para limpar). Escreve na aba BASE VISTORIA INICIAL
+ * do gerencial, casando por PROTOCOLO SIGA — o integrador propaga a data para a aba VISTORIA INICIAL.
+ *
+ * POST { lista: { adicionar: [nome], excluir: [nome], renomear: [{ de, para }] } }
+ * Muda a lista de nomes do "Regularizado por" (aba LISTA REGULARIZADO POR) e devolve { lista }.
  * Protegido pela senha do site (middleware).
  * ------------------------------------------------------------------------- */
-import { salvarVistoria } from "./_core.js";
+import { salvarVistoria, salvarListaRegularizado, nomeDeLista } from "./_core.js";
 import { autenticarReq } from "./_auth.js";
 
 function json(res, status, obj) {
@@ -39,12 +42,20 @@ export default async function handler(req, res) {
 
   let corpo;
   try { corpo = await lerCorpo(req); } catch (_) { return json(res, 400, { erro: "JSON inválido" }); }
+  const cfg = { saJson, sheetSinistro, sheetReguladores: process.env.SHEET_REGULADORES || "" };
+  if (corpo && corpo.lista) {
+    const de = (k) => (Array.isArray(corpo.lista[k]) ? corpo.lista[k].slice(0, 200) : []);
+    const adicionar = de("adicionar"), excluir = de("excluir"), renomear = de("renomear").filter((r) => r && r.de);
+    if ([...adicionar, ...renomear.map((r) => r.para)].some((n) => !nomeDeLista(n))) return json(res, 400, { erro: "Nome inválido: comece com uma letra e use de 2 a 80 caracteres." });
+    try { return json(res, 200, { ok: true, lista: await salvarListaRegularizado(cfg, { adicionar, excluir, renomear }) }); }
+    catch (e) { return json(res, 502, { erro: "Falha ao gravar a lista no Sheets: " + (e && e.message || e) }); }
+  }
   const registros = Array.isArray(corpo && corpo.registros) ? corpo.registros : [];
 
-  // Fase 2: só a Data da Vistoria Inicial. Última data por protocolo vence.
+  // Último valor de cada campo por protocolo vence.
   const porProt = new Map();
   for (const r of registros) {
-    if (!r || !['dataRegulagem', 'responsavelVistoria'].includes(r.campo)) continue;
+    if (!r || !['dataRegulagem', 'responsavelVistoria', 'regularizadoPor'].includes(r.campo)) continue;
     const prot = String(r.protocolo || "").trim();
     if (prot) {
       const item = porProt.get(prot) || { protocolo: prot };
@@ -52,7 +63,8 @@ export default async function handler(req, res) {
         const valor = String(r.valor || '').trim();
         if (valor && (!/^\d{4}-\d{2}-\d{2}$/.test(valor) || Number.isNaN(Date.parse(valor)))) return json(res, 400, { erro: 'Data de vistoria inválida.' });
         item.dataIso = valor;
-      } else item.responsavel = String(r.valor || '').trim().slice(0, 150);
+      } else if (r.campo === 'regularizadoPor') item.regularizadoPor = String(r.valor || '').trim().toUpperCase().replace(/\s+/g, ' ');   // conferido com a lista abaixo
+      else item.responsavel = String(r.valor || '').trim().slice(0, 150);
       porProt.set(prot, item);
     }
   }
@@ -60,7 +72,12 @@ export default async function handler(req, res) {
   if (!writes.length) return json(res, 200, { ok: true, atualizados: 0, criados: 0, ignorados: registros.length });
 
   try {
-    const r = await salvarVistoria({ saJson, sheetSinistro }, writes);
+    const nomes = writes.map((w) => w.regularizadoPor).filter(Boolean);
+    if (nomes.length) {   // só nomes da lista (a primeira gravação também cria a aba da lista)
+      const lista = await salvarListaRegularizado(cfg);
+      if (nomes.some((n) => !lista.includes(n))) return json(res, 400, { erro: "Esse nome não está na lista. Acesse a lista e acrescente o nome." });
+    }
+    const r = await salvarVistoria(cfg, writes);
     return json(res, 200, r);
   } catch (e) {
     return json(res, 502, { erro: "Falha ao gravar no Sheets: " + (e && e.message || e) });

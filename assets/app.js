@@ -364,10 +364,12 @@
 
   /* lista de processos: tabela ordenável e paginada */
   function listaProcessos(corpo, processos, cfg, estado, aoEditar) {
-    const COLS = cfg.colunas;
+    const COLS = colunasVisiveis(cfg, estado);
     estado.lista = estado.lista || { ordem: cfg.ordemPadrao || "diasAberto", desc: !cfg.ordemCrescente, pagina: 0, porPagina: 20 };
     const L = estado.lista;
     if (![10, 20, 40, 100].includes(Number(L.porPagina))) L.porPagina = 20;
+    // a lista estava ordenada por uma coluna que saiu da tela: volta para a ordem padrão
+    if (COLS.length < cfg.colunas.length && cfg.colunas.some((c) => c.key === L.ordem) && !COLS.some((c) => c.key === L.ordem)) { L.ordem = cfg.ordemPadrao || "diasAberto"; L.desc = !cfg.ordemCrescente; }
     const tabelaWrap = el("div", { class: "rolagem" });
     const table = el("table", { class: "lista" });
     const thead = el("thead"), trCab = el("tr");
@@ -425,7 +427,24 @@
         const tr = el("tr", pulo && pulo.quebra ? { class: "linha-quebra" } : null);
         for (const col of COLS) {
           const td = el("td", col.classe ? { class: col.classe } : null);
-          if (col.editavel && p.protocoloSiga && !p._historico) {   // registro só do SGA não tem onde gravar
+          if (col.editavel === "lista" && p.protocoloSiga && !p._historico) {
+            const valor = norm(p[col.key]);
+            const b = el("button", { type: "button", class: "cel-escolha" + (valor ? "" : " vazia"), "data-protocolo": p.protocoloSiga, title: "Clique 2x para " + (valor ? "mudar" : "escolher"),
+              "aria-label": `${col.rot}: ${valor || "em branco"}. Clique duas vezes para ${valor ? "mudar" : "escolher"}` }, valor || "Clique 2x");
+            const abrir = () => janelaRegularizado(p, async (nome) => {
+              const ok = aoEditar ? await aoEditar(p, col.key, nome) : true;
+              if (!ok) return false;
+              desenhar();
+              const novo = [...tbody.querySelectorAll(".cel-escolha")].find((x) => x.dataset.protocolo === p.protocoloSiga);
+              if (novo) { novo.classList.add("salvo"); setTimeout(() => novo.classList.remove("salvo"), 2200); setTimeout(() => novo.focus(), 0); }   // o foco só volta depois que a janela fecha
+              return true;
+            });
+            // dois cliques (ou dois toques no celular); pelo teclado, Enter
+            let ultimo = 0;
+            b.addEventListener("click", (ev) => { const agora = Date.now(); if (ev.detail === 0 || agora - ultimo < 500) { ultimo = 0; abrir(); } else ultimo = agora; });
+            b.addEventListener("dblclick", abrir);
+            td.append(b);
+          } else if (col.editavel && col.editavel !== "lista" && p.protocoloSiga && !p._historico) {   // registro só do SGA não tem onde gravar
             const inp = el("input", { type: col.tipo === "data" ? "date" : "text", class: "edit-cel", value: p[col.key] == null ? "" : p[col.key] });
             inp.addEventListener("change", async () => {
               inp.classList.remove("salvo", "erro"); inp.disabled = true;
@@ -945,8 +964,12 @@
   // comunicar autorização e analisar necessidade de carro reserva — contam como uma só: "Vistoria inicial".
   function tarefaBI(p, cfg) {
     if (cfg && cfg.etapa && naEtapa(p, cfg)) return cfg.etapa.rotulo;
-    return p.tarefa || "";
+    return tarefaUnica(p.tarefa, cfg);
   }
+  // Mesma tarefa com nomes diferentes no SIGA conta como uma só (ex.: "Verificar Pendencia" nos reguladores).
+  function tarefaUnica(t, cfg) { return (cfg && cfg.tarefasIguais && cfg.tarefasIguais[statusNorm(t || "")]) || t || ""; }
+  // Colunas da lista: as marcadas com soComTarefa só aparecem quando essa tarefa está no filtro.
+  const colunasVisiveis = (cfg, estado) => cfg.colunas.filter((c) => !c.soComTarefa || [].concat(estado.tarefa || []).some((t) => tarefaUnica(t, cfg) === c.soComTarefa));
 
   // identificação da análise na aba SGA (chaveProcesso do servidor): protocolo SGA | tipo | nome
   const chaveSga = (p) => [p.protocoloSga, p.cobertura, p.nome].map((v) => norm(v).toUpperCase().replace(/\s+/g, " ")).join("|");
@@ -1191,6 +1214,7 @@
       try {
         const res = await GS.DB.salvarValores([{ protocolo: p.protocoloSiga, campo, valor }]);
         if (res && res.ok === false) p[campo] = anterior;
+        GS.DB.erroAoSalvar = (res && res.ok === false && res.erro) || "";
         return !(res && res.ok === false);
       } finally { salvando = false; }
     }
@@ -1502,16 +1526,16 @@
           : totalTabela;
       }
       exportar.onclick = () => {
-        const cab = cfg.colunas.map((c) => c.rot);
-        GS.exportarCsv(`dashboard-${chave}.csv`, cab, (estado.ordenadas || linhas).map((p) => cfg.colunas.map((c) => valorColuna(p, c, cfg))));
+        const cols = colunasVisiveis(cfg, estado), cab = cols.map((c) => c.rot);
+        GS.exportarCsv(`dashboard-${chave}.csv`, cab, (estado.ordenadas || linhas).map((p) => cols.map((c) => valorColuna(p, c, cfg))));
       };
       exp.pdf.onclick = () => {
-        const sub = listaCard.c.querySelector(".lista-sub");
+        const sub = listaCard.c.querySelector(".lista-sub"), cols = colunasVisiveis(cfg, estado);
         GS.exportarPdf(`dashboard-${chave}.pdf`, {
           titulo: cfg.tituloDash || cfg.rotulo, subtitulo: sub ? sub.textContent : "",
           filtros: resumoFiltros(estado), indicadores: GS.lerIndicadores(resumo),
-          cabecalho: cfg.colunas.map((c) => c.rot),
-          linhas: (estado.ordenadas || linhas).map((p) => cfg.colunas.map((c) => valorColuna(p, c, cfg))),
+          cabecalho: cols.map((c) => c.rot),
+          linhas: (estado.ordenadas || linhas).map((p) => cols.map((c) => valorColuna(p, c, cfg))),
         });
       };
     }
@@ -1523,7 +1547,7 @@
     }
     atualizar();
     let ativo = true, consultando = false;
-    const emEdicao = () => mount.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
+    const emEdicao = () => !!document.querySelector("dialog.janela[open]") || mount.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
     async function consultarAtualizacoes() {
       if (!ativo || consultando || document.hidden || salvando || emEdicao()) return;
       consultando = true;
@@ -1809,6 +1833,93 @@
     document.body.append(dlg);
     dlg.showModal();
     bFechar.focus();
+  }
+  /* Janela (pop-up) do "Regularizado por": escolhe o nome do processo e, em "Acessar a lista", muda os nomes disponíveis.
+     aoSalvar(nome) grava no processo e devolve true/false. */
+  function janelaRegularizado(p, aoSalvar) {
+    if (document.querySelector("dialog.janela[open]")) return;
+    const dlg = el("dialog", { class: "janela estreita", "aria-labelledby": "janela-titulo" });
+    const fechar = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+    const titulo = el("h2", { id: "janela-titulo" }), sub = el("p", { class: "sub" }), corpo = el("div", { class: "janela-corpo" });
+    const msg = el("p", { class: "janela-msg", role: "status" });
+    const avisar = (texto, erro) => { msg.textContent = texto || ""; msg.classList.toggle("erro", !!erro); };
+    const botao = (texto, classe, acao) => { const b = el("button", { type: "button", class: "botao" + classe }, texto); b.addEventListener("click", acao); return b; };
+    const emMaiusculas = (v) => norm(v).toUpperCase().replace(/\s+/g, " ");
+    const lista = () => GS.DB.listas.regularizadores || [];
+    // trava a janela enquanto grava e devolve o que a gravação respondeu
+    async function gravando(acao) {
+      const campos = [...dlg.querySelectorAll("button, select, input")];
+      for (const c of campos) c.disabled = true;
+      avisar("Salvando…");
+      try { return await acao(); } catch (_) { return null; } finally { for (const c of campos) c.disabled = false; }
+    }
+    function telaEscolher(marcado) {
+      const atual = norm(p.regularizadoPor), escolhido = marcado === undefined ? atual : marcado;
+      titulo.textContent = "Regularizado por";
+      sub.textContent = `Protocolo SIGA ${p.protocoloSiga}${p.nome ? " · " + p.nome : ""}`;
+      const nomes = lista().slice();
+      if (atual && !nomes.includes(atual)) nomes.unshift(atual);   // nome já salvo que saiu da lista continua aparecendo
+      const sel = el("select", { "aria-label": "Quem regularizou" });
+      sel.append(el("option", { value: "" }, "(em branco)"));
+      for (const n of nomes) sel.append(el("option", { value: n }, n));
+      sel.value = escolhido;
+      const campo = el("label", { class: "campo" }, "Quem regularizou"); campo.append(sel);
+      const salvar = botao("Salvar", " destaque", async () => {
+        if (sel.value === atual) { fechar(); return; }
+        if (await gravando(() => aoSalvar(sel.value))) fechar();
+        else avisar(GS.DB.erroAoSalvar || "Não foi possível salvar. Tente de novo.", true);
+      });
+      const pe = el("div", { class: "janela-acoes" }); pe.append(salvar, botao("Acessar a lista", " claro", telaLista), botao("Cancelar", " claro", fechar));
+      avisar(""); corpo.replaceChildren(campo, msg, pe); sel.focus();
+    }
+    function telaLista() {
+      const originais = lista().slice(), itens = originais.map((n) => ({ de: n, nome: n }));
+      titulo.textContent = "Lista de nomes";
+      sub.textContent = "Vale para todos os usuários. Mudar ou excluir um nome aqui não altera o que já foi salvo nos processos.";
+      const caixa = el("div", { class: "lista-nomes" });
+      const novo = el("input", { type: "text", maxlength: "80", "aria-label": "Novo nome", placeholder: "Novo nome" });
+      function desenharNomes() {
+        caixa.replaceChildren(...itens.map((it) => {
+          const l = el("div", { class: "linha-nome" }), inp = el("input", { type: "text", maxlength: "80", "aria-label": "Nome", value: it.nome });
+          inp.addEventListener("input", () => { it.nome = inp.value; });
+          l.append(inp, botao("Excluir", " claro", () => { itens.splice(itens.indexOf(it), 1); desenharNomes(); novo.focus(); }));
+          return l;
+        }));
+        if (!itens.length) caixa.append(el("div", { class: "vazio" }, "Nenhum nome na lista."));
+      }
+      function acrescentar() {
+        const n = emMaiusculas(novo.value);
+        if (!n) { novo.focus(); return true; }
+        if (itens.some((it) => emMaiusculas(it.nome) === n)) { avisar(`${n} já está na lista.`, true); return false; }
+        itens.push({ de: "", nome: n }); novo.value = ""; avisar(""); desenharNomes(); caixa.scrollTop = caixa.scrollHeight; novo.focus();
+        return true;
+      }
+      novo.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); acrescentar(); } });
+      const linhaNovo = el("div", { class: "linha-nome nova" }); linhaNovo.append(novo, botao("Acrescentar", " claro", acrescentar));
+      const salvar = botao("Salvar lista", " destaque", async () => {
+        if (!acrescentar()) return;   // nome digitado e ainda não acrescentado também entra
+        const nomes = itens.map((it) => emMaiusculas(it.nome));
+        if (nomes.some((n) => !n)) { avisar("Há um nome em branco. Preencha ou exclua.", true); return; }
+        const repetido = nomes.find((n, i) => nomes.indexOf(n) !== i);
+        if (repetido) { avisar(`${repetido} está repetido.`, true); return; }
+        const adicionar = itens.filter((it) => !it.de).map((it) => emMaiusculas(it.nome));
+        const mudancas = { adicionar, excluir: originais.filter((n) => !itens.some((it) => it.de === n)),
+          renomear: itens.filter((it) => it.de && emMaiusculas(it.nome) !== it.de).map((it) => ({ de: it.de, para: emMaiusculas(it.nome) })) };
+        if (!adicionar.length && !mudancas.excluir.length && !mudancas.renomear.length) { telaEscolher(); return; }
+        const r = await gravando(() => GS.DB.salvarLista(mudancas));
+        if (!r || !r.ok) { avisar((r && r.erro) || "Não foi possível salvar a lista. Tente de novo.", true); return; }
+        telaEscolher(adicionar.length === 1 ? adicionar[0] : undefined);   // acrescentou um nome: já vem escolhido
+        avisar("Lista salva.");
+      });
+      const pe = el("div", { class: "janela-acoes" }); pe.append(salvar, botao("Voltar", " claro", () => telaEscolher()));
+      avisar(""); desenharNomes(); corpo.replaceChildren(caixa, linhaNovo, msg, pe); novo.focus();
+    }
+    const topo = el("div", { class: "janela-cab" }), tit = el("div"); tit.append(titulo, sub); topo.append(tit);
+    dlg.append(topo, corpo);
+    dlg.addEventListener("close", () => dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+    telaEscolher();
   }
   function oficinasTabela(corpo) {
     const ofs = (GS.DB.listas.oficinas || []).slice(0, 200);

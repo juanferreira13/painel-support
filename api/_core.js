@@ -620,7 +620,7 @@ export async function carregarTudo(cfg) {
   const token = await obterToken(saJson);
 
   // Lê as abas necessárias EM PARALELO (corta a latência e evita timeout da função na Vercel).
-  const [baseAna, baseVis, reg, ofiAba, sgaCompleta, atualizacao, consultores, integracao, tarefas, modificadoDrive] = await Promise.all([
+  const [baseAna, baseVis, reg, ofiAba, sgaCompleta, atualizacao, consultores, integracao, tarefas, modificadoDrive, regularizadores] = await Promise.all([
     lerAba(token, sheetSinistro, "BASE REGULADOR ANALISTA").catch(() => []),
     lerAba(token, sheetSinistro, "BASE VISTORIA INICIAL").catch(() => []),
     sheetReguladores ? lerAba(token, sheetReguladores, "REGULADORES").catch(() => []) : Promise.resolve([]),
@@ -631,6 +631,7 @@ export async function carregarTudo(cfg) {
     lerAba(token, sheetSinistro, "INTEGRAÇÃO!A:AF").catch(() => []),
     lerAba(token, sheetSinistro, "TAREFAS!A:C").catch(() => []),
     modificadoEmDrive(saJson, sheetSinistro),
+    lerListaRegularizado(token, cfg).then((l) => l.nomes).catch(() => null),   // null = não deu para ler agora (a tela mantém a lista anterior)
   ]);
 
   // SGA A:AF = colunas que o Integrador grava (todo o painel usa só elas). AH:AL são colunas auxiliares da
@@ -672,7 +673,8 @@ export async function carregarTudo(cfg) {
   const analistaDe = (p) => baseAnalista.get(norm(p.protocoloSiga)) || "";
 
   // BASE VISTORIA INICIAL (NUMERO = PROTOCOLO SIGA -> DATA DA ANALISE): data da vistoria inicial
-  const baseVistoria = new Map(), baseVistoriaPessoa = new Map(), vistorias = [];
+  // e REGULARIZADO POR (coluna D): quem resolveu a pendência na regulação
+  const baseVistoria = new Map(), baseVistoriaPessoa = new Map(), baseRegularizado = new Map(), vistorias = [];
   { const getV = indexador(baseVis[0] || []);
     for (const linha of baseVis.slice(1)) {
       const num = norm(getV(linha, "NUMERO", "PROTOCOLO SIGA", "PROTOCOLO"));
@@ -680,6 +682,8 @@ export async function carregarTudo(cfg) {
       if (num && dt) baseVistoria.set(num, dt);
       const pessoa = trim(getV(linha, "REGULADOR ANALISTA", "REGULADOR", "RESPONSAVEL"));
       if (num && pessoa) baseVistoriaPessoa.set(num, pessoa);
+      const regularizou = trim(getV(linha, "REGULARIZADO POR"));
+      if (num && regularizou) baseRegularizado.set(num, regularizou);
       if (num && dt) vistorias.push({ protocolo: num, pessoa, data: dt });
     } }
   const vistoriaDe = (p) => baseVistoria.get(norm(p.protocoloSiga)) || "";
@@ -1070,6 +1074,12 @@ export async function carregarTudo(cfg) {
       });
     }
   }
+  // Vistoria inicial e "Regularizado por" aparecem em qualquer processo que esteja na base, mesmo depois que ele muda
+  // de tarefa ou de setor (em branco, alguém poderia preencher por cima do que já está na planilha).
+  for (const p of processos) {
+    if (!p.dataRegulagem) p.dataRegulagem = vistoriaDe(p);
+    p.regularizadoPor = baseRegularizado.get(norm(p.protocoloSiga)) || "";
+  }
   const listas = {
     analistas: distintos(processos, "analista", (p) => ehAnalista(p) && !p._analistasSGA),
     reguladores: distintos(processos, "responsavel", (p) => p.setor === "REGULADORES"),
@@ -1080,6 +1090,7 @@ export async function carregarTudo(cfg) {
     cooperativas: distintos(processos, "cooperativa"),
     situacoes: [], concluido: "Concluído",
     statusReg: ["Em regulação", "Regularizado", "Negado"],
+    regularizadores,
     oficinas,
     setores: setoresReais.length ? setoresReais : ["ANALISTAS", "VIDROS", "REGULADORES", "CONSULTORES"],
   };
@@ -1110,8 +1121,8 @@ export function historicoEmColunas(itens) {
 }
 
 /* ----------------------------------------------------------- gravação (Fase 2): Data da Vistoria Inicial */
-// writes = [{ protocolo (SIGA), dataIso }]. Grava na aba BASE VISTORIA INICIAL do gerencial
-// (coluna DATA DA ANALISE), casando por NUMERO = PROTOCOLO SIGA. Atualiza a linha ou cria uma nova.
+// writes = [{ protocolo (SIGA), dataIso, responsavel, regularizadoPor }]. Grava na aba BASE VISTORIA INICIAL do gerencial
+// (colunas DATA DA ANALISE, REGULADOR ANALISTA e REGULARIZADO POR), casando por NUMERO = PROTOCOLO SIGA. Atualiza a linha ou cria uma nova.
 export async function salvarVistoria(cfg, writes, opts = {}) {
   const { saJson, sheetSinistro } = cfg;
   const ABA = "BASE VISTORIA INICIAL";
@@ -1130,6 +1141,12 @@ export async function salvarVistoria(cfg, writes, opts = {}) {
   const dataColLetra = colLetra(colData);
 
   const updates = [], novos = [];
+  // REGULARIZADO POR: na primeira gravação, o título entra na primeira coluna livre da aba
+  let colRegularizado = acharCol(header, ["REGULARIZADO POR"]);
+  if (colRegularizado < 0 && writes.some((w) => w.regularizadoPor != null)) {
+    colRegularizado = Math.max(header.length, ...tabela.map((l) => (l || []).length));
+    updates.push({ range: `${q(ABA)}!${colLetra(colRegularizado)}1`, values: [["REGULARIZADO POR"]] });
+  }
   for (const w of writes) {
     const prot = trim(w.protocolo); if (!prot) continue;
     const br = w.dataIso == null ? null : isoParaBr(w.dataIso);
@@ -1137,10 +1154,12 @@ export async function salvarVistoria(cfg, writes, opts = {}) {
     if (row) {
       if (br != null) updates.push({ range: `${q(ABA)}!${dataColLetra}${row}`, values: [[br]] });
       if (w.responsavel != null) updates.push({ range: `${q(ABA)}!${colLetra(colResponsavel)}${row}`, values: [[trim(w.responsavel)]] });
+      if (w.regularizadoPor != null) updates.push({ range: `${q(ABA)}!${colLetra(colRegularizado)}${row}`, values: [[trim(w.regularizadoPor)]] });
     } else {
-      const nova = new Array(header.length).fill(""); nova[colNum] = prot;
+      const nova = new Array(Math.max(header.length, colRegularizado + 1)).fill(""); nova[colNum] = prot;
       if (br != null) nova[colData] = br;
       if (w.responsavel != null) nova[colResponsavel] = trim(w.responsavel);
+      if (w.regularizadoPor != null) nova[colRegularizado] = trim(w.regularizadoPor);
       novos.push(nova);
     }
   }
@@ -1163,6 +1182,51 @@ export async function salvarVistoria(cfg, writes, opts = {}) {
     const j = await r.json(); if (j.error) throw new Error("gravação (append): " + j.error.message);
   }
   return { ok: true, atualizados: updates.length, criados: novos.length };
+}
+
+/* ----------------------------------------------------------- lista de nomes do "Regularizado por" */
+// Fica na aba LISTA REGULARIZADO POR do gerencial (coluna A), criada na primeira gravação. Enquanto ela não
+// existe, valem os nomes do HISTÓRICO REGULARIZAÇÕES (planilha dos reguladores) dos últimos 3 meses.
+export const ABA_LISTA_REGULARIZADO = "LISTA REGULARIZADO POR";
+const listaDeNomes = (nomes) => [...new Set(nomes.map(norm).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+/** Nome aceito na lista, em maiúsculas; "" se não servir (começa por letra, então nunca vira fórmula na planilha). */
+export const nomeDeLista = (v) => { const s = norm(v); return /^\p{L}[\p{L}\p{M}\p{N} .'’()-]{1,79}$/u.test(s) ? s : ""; };
+
+async function lerListaRegularizado(token, { sheetSinistro, sheetReguladores }) {
+  try {
+    const linhas = await lerAba(token, sheetSinistro, ABA_LISTA_REGULARIZADO);
+    return { existe: true, linhas: linhas.length, nomes: listaDeNomes(linhas.slice(1).map((l) => l && l[0])) };
+  } catch (e) {
+    if (!/Unable to parse range/i.test(String(e && e.message))) throw e;   // só segue quando a aba ainda não existe
+  }
+  const historico = sheetReguladores ? await lerAba(token, sheetReguladores, "HISTÓRICO REGULARIZAÇÕES") : [];
+  const get = indexador(historico[0] || []), desde = new Date(hojeSaoPaulo() + "T12:00:00Z");
+  desde.setUTCMonth(desde.getUTCMonth() - 3);
+  const corte = desde.toISOString().slice(0, 10);
+  const nomes = historico.slice(1).filter((l) => paraIso(get(l, "DATA DA REGULARIZAÇÃO")) >= corte).map((l) => nomeDeLista(get(l, "REGULARIZADO POR")));
+  return { existe: false, linhas: 0, nomes: listaDeNomes(nomes) };
+}
+
+/** Aplica { adicionar, excluir, renomear: [{ de, para }] } sobre a lista que está na planilha agora (assim duas pessoas
+ *  editando ao mesmo tempo não apagam a mudança uma da outra) e devolve a lista final. Sem mudanças, só garante a aba. */
+export async function salvarListaRegularizado(cfg, { adicionar = [], excluir = [], renomear = [] } = {}) {
+  const token = await obterToken(cfg.saJson, "https://www.googleapis.com/auth/spreadsheets");
+  const atual = await lerListaRegularizado(token, cfg);
+  const fora = new Set(excluir.map(norm)), troca = new Map(renomear.map((r) => [norm(r.de), nomeDeLista(r.para)]));
+  const nomes = listaDeNomes([...atual.nomes.filter((n) => !fora.has(n)).map((n) => troca.get(n) || n), ...adicionar.map(nomeDeLista)]);
+  if (atual.existe && nomes.join("\n") === atual.nomes.join("\n")) return nomes;
+  const api = `https://sheets.googleapis.com/v4/spreadsheets/${cfg.sheetSinistro}`;
+  const enviar = async (url, method, corpo) => (await fetch(url, { method, headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(corpo) })).json();
+  if (!atual.existe) {
+    const j = await enviar(`${api}:batchUpdate`, "POST", { requests: [{ addSheet: { properties: { title: ABA_LISTA_REGULARIZADO } } }] });
+    if (j.error && !/already exists/i.test(j.error.message)) throw new Error("criação da lista: " + j.error.message);
+  }
+  // grava a coluna inteira de uma vez; as linhas que sobraram da lista anterior ficam em branco
+  const valores = [["REGULARIZADO POR"], ...nomes.map((n) => [n])];
+  while (valores.length < atual.linhas) valores.push([""]);
+  const j = await enviar(`${api}/values/${encodeURIComponent(`'${ABA_LISTA_REGULARIZADO}'!A1:A${valores.length}`)}?valueInputOption=RAW`, "PUT", { values: valores });
+  if (j.error) throw new Error("gravação da lista: " + j.error.message);
+  return nomes;
 }
 
 /* ----------------------------------------------------------- transcrições (aba oculta TRANSCRICOES) */
