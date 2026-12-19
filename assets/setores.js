@@ -253,7 +253,7 @@
     "comissao-reguladores": {
       chave: "comissao-reguladores", comissao: "reguladores", rotulo: "Comissão Reguladores", etiqueta: "Comissão", icone: "dinheiro",
       tituloDash: "Comissão dos reguladores",
-      ledeDash: "Comissão de cada regulador por mês, pela quantidade de vistorias digitada pela coordenação.",
+      ledeDash: "Comissão de cada regulador por mês, pela quantidade de vistorias presenciais realizadas.",
       colunas: [],
     },
   });
@@ -291,16 +291,16 @@
     reguladores: { de: [SGA("VISTORIADOR", "T")] },
     consultores: { de: [fonteDe("OFICINAS")("Consultor Tecnico", "P", "Oficina com cadastro"), SGA("consultor tecnico", "V", "Oficina sem cadastro")], obs: "O cadastro é achado pelo CNPJ da oficina (aba SGA, coluna W)." },
   };
-  const VISTORIAS = fonteDe("COMISSÃO VISTORIAS"), DIGITADO = "As quantidades são digitadas neste painel pela coordenação.";
+  const VISTORIAS = fonteDe("VISTORIA PRESENCIAL (uma por mês)", "ANALISTAS"), CONTA = "Só conta a vistoria com data realizada no mês da aba.";
   const FONTES_COMISSAO = {
     analistas: {
-      mes: { de: [SGA("DATA COMUNICADO EVENTO", "K", "Eventos"), VISTORIAS("MÊS", "A", "Vistorias")], obs: DIGITADO },
-      pessoa: { de: [SGA("ANALISTA RESPONSAVEL", "J")], obs: "A data de admissão fica na aba COMISSÃO ADMISSÃO da mesma planilha." },
+      mes: { de: [SGA("DATA COMUNICADO EVENTO", "K", "Eventos"), VISTORIAS("DATA REALIZADA", "G", "Vistorias")], obs: CONTA },
+      pessoa: { de: [SGA("ANALISTA RESPONSAVEL", "J", "Eventos"), VISTORIAS("ANALISTA", "D", "Vistorias")], obs: "A data de admissão fica na aba COMISSÃO ADMISSÃO da planilha GERENCIAL SINISTRO v2." },
       fsga: { de: [SGA("STATUS SGA", "S")], obs: "Arquivado, cancelado e excluir não entram na comissão. ARQUIVADO CONSIDERAR e CANCELADO CONSIDERAR entram." },
     },
     reguladores: {
-      mes: { de: [VISTORIAS("MÊS", "A")], obs: DIGITADO },
-      pessoa: { de: [VISTORIAS("NOME", "C", "Vistorias digitadas"), SGA("VISTORIADOR", "T", "Nomes sugeridos à coordenação")], obs: "As sugestões são os vistoriadores dos últimos 3 meses." },
+      mes: { de: [VISTORIAS("DATA REALIZADA", "G")], obs: CONTA },
+      pessoa: { de: [VISTORIAS("REGULADOR", "E"), SGA("VISTORIADOR", "T", "Nome completo")] },
     },
   };
   GS.fonteFiltro = (cfg, id) => {

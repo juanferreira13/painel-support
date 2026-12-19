@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { calcularAnalistas, calcularReguladores, completaEm, contaNaComissao, somarMeses, lerVistorias, lerAdmissoes } from '../api/_comissao.js';
+import { calcularAnalistas, calcularReguladores, completaEm, contaNaComissao, somarMeses, lerAdmissoes } from '../api/_comissao.js';
 import { PERMISSOES } from '../api/_auth.js';
 import { hojeSaoPaulo } from '../api/_core.js';
 import comissao from '../api/comissao.js';
@@ -43,15 +43,12 @@ test('divisão só entre quem tem direito e teve evento no mês', () => {
   assert.deepEqual(r.linhas.map((l) => [l.nome, l.divisao, l.total]), [['ANA', 10, 15], ['FERIAS', 0, 15], ['NOVA', 0, 0]]);
   assert.equal(calcularAnalistas('2026-11', new Map([['NOVA', 2]]), new Map(), adm).recebem, 0);
 });
-test('reguladores: R$ 30,00 por vistoria digitada (novembro/2026 = R$ 1.050,00)', () => {
+test('reguladores: R$ 30,00 por vistoria (novembro/2026 = R$ 1.050,00)', () => {
   const r = calcularReguladores(new Map([['JULIO', 5], ['LUCAS', 15], ['OZAIR', 10], ['RAFAEL', 5]]));
   assert.deepEqual(r.linhas.map((l) => l.total), [150, 450, 300, 150]);
 });
-test('abas digitadas: mês como texto ou data, linha repetida vale a última, vazio apaga', () => {
-  const t = ['MÊS', 'FUNÇÃO', 'NOME', 'VISTORIAS'];
-  const v = lerVistorias([t, ['11/2026', 'ANALISTA', 'Ana', '3'], ['01/11/2026', 'ANALISTA', 'ANA', '5'], ['11/2026', 'REGULADOR', 'ANA', '9'], ['11/2026', 'ANALISTA', 'BIA', '2'], ['11/2026', 'ANALISTA', 'BIA', '']], 'analistas');
-  assert.deepEqual([...v.get('2026-11')], [['ANA', 5]]);
-  assert.deepEqual([...lerAdmissoes([['ANALISTA', 'DATA DE ADMISSÃO'], ['ana', '22/09/2026'], ['BIA', '']])], [['ANA', '2026-09-22']]);
+test('admissão: linha repetida vale a última, vazio apaga', () => {
+  assert.deepEqual([...lerAdmissoes([['ANALISTA', 'DATA DE ADMISSÃO'], ['ana', '22/08/2026'], ['ANA', '22/09/2026'], ['BIA', '01/01/2020'], ['BIA', '']])], [['ANA', '2026-09-22']]);
   assert.equal(lerAdmissoes(null).size, 0);
 });
 
@@ -75,15 +72,25 @@ const SGA = [['PROTOCOLO', 'TIPO EVENTO', 'MOTIVO EVENTO', 'NOME ASSOCIADO', 'PL
   ['4', 'ASSOCIADO', 'VIDROS', 'Sem', 'EEE5E55', '', '', '', br('01'), 'AUTORIZADO', ''],
   ['5', 'ASSOCIADO', 'VIDROS', 'Antigo', 'FFF6F66', '', '', 'ANTIGA', br('01', somarMeses(MES, -3)), 'FINALIZADO', '']];
 const abas = { SGA };
+// planilha ANALISTAS: a aba do mês corrente (sem o mês no nome) e uma que não é de vistoria
+const vistoria = (nome, analista, regulador, data, obs = '') => ['TERCEIRO', nome, 'PL-' + nome, analista, regulador, data, data, '', obs];
+let abasVistoria = { 'VIDROS 01/01': [['X']], 'VISTORIA PRESENCIAL ': [['SEM REGRESSO', 'NOME', 'PLACA', 'ANALISTA', 'REGULADOR', 'DATA AGENDADO', 'DATA REALIZADA', 'MÊS REFERENCIA', 'OBS'],
+  vistoria('V1', 'Ana', 'LUCAS', br('01')), vistoria('V2', 'ANÁ', 'Lucas', br('02')), vistoria('V3', 'ANA', '', br('02'), 'FOTOS NÃO ANEXADAS'), vistoria('V4', 'BIA', 'LUCAS', '')] };
 const escritas = [];
 const faixa = (r) => { const m = r.match(/^'?([^'!]+)'?(?:!([A-Z])(\d+))?/); return { aba: m[1], lin: m[3] ? m[3] - 1 : 0 }; };
 async function chamar(usuario, tipo, corpo, cabecalhos = {}) {
   const original = globalThis.fetch, env = { ...process.env }, ok = (j) => ({ ok: true, json: async () => j });
-  Object.assign(process.env, { GOOGLE_SERVICE_ACCOUNT_JSON: saJson, SHEET_SINISTRO: 'g',
+  Object.assign(process.env, { GOOGLE_SERVICE_ACCOUNT_JSON: saJson, SHEET_SINISTRO: 'g', SHEET_VISTORIAS: 'v',
     VIEW_USERS: JSON.stringify({ coord: { senha: 's', papel: 'gerencial' }, ana: { senha: 's', papel: 'analistas' }, reg: { senha: 's', papel: 'reguladores' }, con: { senha: 's', papel: 'consultores' } }) });
   globalThis.fetch = async (url, op = {}) => {
     url = String(url);
     if (url.includes('oauth2')) return ok({ access_token: 't' });
+    if (url.includes('/spreadsheets/v')) {
+      assert.ok(!op.method && !op.body, 'a planilha de vistorias é só lida');
+      if (!abasVistoria) return ok({ error: { message: 'sem acesso' } });
+      if (url.includes('?fields=')) return ok({ sheets: Object.keys(abasVistoria).map((title) => ({ properties: { title } })) });
+      return ok({ valueRanges: new URL(url).searchParams.getAll('ranges').map((f) => { assert.match(f, /!A:I$/); return { values: abasVistoria[f.slice(1, -5)] }; }) });
+    }
     const dados = op.body ? JSON.parse(op.body) : null, rng = decodeURIComponent((url.split('/values/')[1] || '').split('?')[0]);
     if (dados) escritas.push(rng || 'batchUpdate');
     if (url.endsWith(':batchUpdate')) { abas[dados.requests[0].addSheet.properties.title] = []; return ok({}); }
@@ -106,7 +113,10 @@ test('servidor só entrega a comissão da própria função', async () => {
     assert.equal((await chamar(u, tipo)).status, esperado, `${u} em ${tipo}`);
   const r = await chamar('reg', 'reguladores');
   assert.equal('eventos' in r, false, 'os eventos dos analistas não vão para os reguladores');
-  assert.deepEqual(r.equipe[MES].map((p) => p.nome), ['LUCAS'], 'sugestão = vistoriador da base, sem "não informado"');
+  assert.equal('equipe' in r, false);
+  assert.deepEqual(r.comissao[MES].linhas, [{ nome: 'LUCAS', vistorias: 2, total: 60 }], 'uma vistoria = uma linha com regulador e data realizada no mês');
+  assert.deepEqual(r.vistorias.linhas.map((l) => [l[0], l[3]]), [['LUCAS', 'V1'], ['LUCAS', 'V2']]);
+  assert.deepEqual(r.abasVistoria[MES], { aba: 'VISTORIA PRESENCIAL', semPessoa: ['PL-V3'], semData: ['PL-V4'], foraDoMes: [] });
 });
 test('eventos do mês: uma linha do SGA = um evento; sem analista vai separado', async () => {
   const r = await chamar('ana', 'analistas'), c = r.comissao[MES];
@@ -116,11 +126,12 @@ test('eventos do mês: uma linha do SGA = um evento; sem analista vai separado',
   assert.deepEqual(r.equipe[somarMeses(MES, -1)].map((p) => p.nome), ['ANTIGA'], 'a lista olha os 3 meses que terminam no mês');
   assert.deepEqual(r.equipe[MES].map((p) => p.nome), ['ANA', 'BIA']);
   assert.equal(r.podeEditar, false);
-  assert.equal('admissoes' in r, false, 'a lista completa de admissões só vai para quem edita');
+  assert.deepEqual(c.linhas.map((l) => l.vistorias), [3, null], 'quantidade da planilha de vistorias, sem misturar com a dos reguladores');
+  assert.equal(r.vistoriasErro, '');
 });
 test('só a coordenação grava; a primeira gravação cria a aba e as seguintes trocam a mesma linha', async () => {
   escritas.length = 0;
-  for (const u of ['ana', 'reg']) assert.equal((await chamar(u, u === 'ana' ? 'analistas' : 'reguladores', { vistorias: { mes: MES, nome: 'ANA', quantidade: '3' } })).status, 403);
+  for (const u of ['ana', 'reg']) assert.equal((await chamar(u, u === 'ana' ? 'analistas' : 'reguladores', { admissao: { nome: 'ANA', data: '2020-01-10' } })).status, 403);
   assert.equal(escritas.length, 0);
   let r = await chamar('coord', 'analistas', { admissao: { nome: 'ana', data: '2020-01-10' } });
   assert.equal(r.status, 200);
@@ -129,29 +140,30 @@ test('só a coordenação grava; a primeira gravação cria a aba e as seguintes
   r = await chamar('coord', 'analistas', { admissao: { nome: 'BIA', data: hojeSaoPaulo().slice(0, 8) + '01' } });
   await chamar('coord', 'analistas', { admissao: { nome: 'ANA', data: '2021-02-03' } });
   assert.deepEqual(abas['COMISSÃO ADMISSÃO'].slice(1).map((l) => l.slice(0, 2)), [['ANA', '03/02/2021'], ['BIA', br('01')]]);
-  assert.equal((await chamar('coord', 'analistas')).admissoes.ANA.admissao, '2021-02-03', 'a data trocada é a que vale');
+  assert.equal((await chamar('coord', 'analistas')).equipe[MES].find((p) => p.nome === 'ANA').admissao, '2021-02-03', 'a data trocada é a que vale');
   r = await chamar('coord', 'analistas', { admissao: { nome: 'ANA', data: '' } });
-  assert.equal('ANA' in r.admissoes, false, 'apagar a data volta a pessoa para pendente');
-  assert.ok(r.comissao[MES].pendentes.includes('ANA'));
-  await chamar('coord', 'analistas', { admissao: { nome: 'ANA', data: '2021-02-03' } });
+  assert.ok(r.comissao[MES].pendentes.includes('ANA'), 'apagar a data volta a pessoa para pendente');
+  r = await chamar('coord', 'analistas', { admissao: { nome: 'ANA', data: '2021-02-03' } });
   assert.equal(abas['COMISSÃO ADMISSÃO'].length, 3, 'trocar e apagar usam a mesma linha');
-  r = await chamar('coord', 'analistas', { vistorias: { mes: MES, nome: 'ANA', quantidade: '3' } });
   assert.deepEqual(r.comissao[MES].linhas.map((l) => [l.nome, l.valorEventos, l.divisao, l.valorVistorias, l.total]), [['ANA', 10, 5, 15, 30], ['BIA', 0, 0, 0, 0]]);
-  r = await chamar('coord', 'reguladores', { vistorias: { mes: MES, nome: 'Lucas', quantidade: 2 } });
-  assert.deepEqual(r.comissao[MES].linhas, [{ nome: 'LUCAS', vistorias: 2, total: 60 }]);
-  assert.deepEqual((await chamar('ana', 'analistas')).comissao[MES].linhas.map((l) => l.vistorias), [3, null], 'uma função não mistura com a outra');
-  r = await chamar('coord', 'reguladores', { vistorias: { mes: MES, nome: 'LUCAS', quantidade: '' } });
-  assert.deepEqual(r.comissao[MES].linhas, []);
-  assert.equal(abas['COMISSÃO VISTORIAS'].length, 3, 'apagar não cria linha nova');
 });
 test('recusa valores errados sem gravar nada', async () => {
   escritas.length = 0;
   const amanha = new Date(Date.parse(hojeSaoPaulo()) + 864e5).toISOString().slice(0, 10);
   for (const admissao of [{ nome: 'ANA', data: '0002-01-01' }, { nome: 'ANA', data: '2026-02-30' }, { nome: 'ANA', data: amanha }, { nome: '=SOMA(1)', data: '2020-01-01' }, { nome: '', data: '' }])
     assert.equal((await chamar('coord', 'analistas', { admissao })).status, 400, JSON.stringify(admissao));
-  for (const vistorias of [{ mes: MES, nome: 'ANA', quantidade: '-1' }, { mes: MES, nome: 'ANA', quantidade: '1,5' }, { mes: somarMeses(MES, 1), nome: 'ANA', quantidade: 1 }, { mes: '2026-13', nome: 'ANA', quantidade: 1 }, { mes: somarMeses(MES, -13), nome: 'ANA', quantidade: 1 }])
-    assert.equal((await chamar('coord', 'analistas', { vistorias })).status, 400, JSON.stringify(vistorias));
+  assert.equal((await chamar('coord', 'analistas', { vistorias: { mes: MES, nome: 'ANA', quantidade: '3' } })).status, 400, 'vistoria não é mais digitada no painel');
   assert.equal((await chamar('coord', 'reguladores', { admissao: { nome: 'ANA', data: '2020-01-01' } })).status, 400, 'admissão é só dos analistas');
   assert.equal((await chamar('coord', 'analistas', { admissao: { nome: 'ANA', data: '2020-01-01' } }, { origin: 'https://outro.example', host: 'painel' })).status, 403);
   assert.equal(escritas.length, 0);
+});
+test('sem a planilha de vistorias: analistas continuam com aviso; reguladores recebem o erro', async () => {
+  const guardada = abasVistoria, agora = Date.now; abasVistoria = null; Date.now = () => agora() + 60_000;   // passa do cache
+  try {
+    const r = await chamar('ana', 'analistas');
+    assert.equal(r.status, 200);
+    assert.match(r.vistoriasErro, /sem acesso/);
+    assert.deepEqual(r.comissao[MES].linhas.map((l) => l.vistorias), [null, null]);
+    assert.equal((await chamar('reg', 'reguladores')).status, 502);
+  } finally { abasVistoria = guardada; Date.now = agora; }
 });

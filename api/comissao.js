@@ -1,9 +1,8 @@
 /* ------------------------------------------------------------------------- *
  * /api/comissao — dashboards "Comissão Analistas" e "Comissão Reguladores".
  *
- * GET  ?tipo=analistas|reguladores  -> meses, cálculo da comissão, equipe e (analistas) os eventos que contam
- * POST ?tipo=...  { admissao: { nome, data } }                (só analistas; data ISO, vazia apaga)
- *                 { vistorias: { mes, nome, quantidade } }    (vazia apaga)
+ * GET  ?tipo=analistas|reguladores  -> meses, cálculo da comissão, vistorias e (analistas) equipe e eventos que contam
+ * POST ?tipo=analistas  { admissao: { nome, data } }   (data ISO, vazia apaga)
  *   Só a coordenação (papel gerencial) grava. Devolve o mesmo que o GET, já recalculado.
  *
  * Cada papel só recebe a comissão da própria função (ver PERMISSOES em _auth.js).
@@ -33,15 +32,11 @@ export default async function handler(req, res) {
   const tipo = new URL(req.url || "/", "http://x").searchParams.get("tipo");
   if (tipo !== "analistas" && tipo !== "reguladores") return json(res, 400, { erro: "Informe o tipo: analistas ou reguladores." });
   if (!auth.permitidos.includes("comissao-" + tipo)) return json(res, 403, { erro: "Sem acesso a esta comissão." });
-  const { GOOGLE_SERVICE_ACCOUNT_JSON: saJson, SHEET_SINISTRO: sheetSinistro } = process.env;
+  const { GOOGLE_SERVICE_ACCOUNT_JSON: saJson, SHEET_SINISTRO: sheetSinistro, SHEET_VISTORIAS: sheetVistorias } = process.env;
   if (!saJson || !sheetSinistro) return json(res, 501, { configurado: false, erro: "GOOGLE_SERVICE_ACCOUNT_JSON / SHEET_SINISTRO ausentes." });
-  const cfg = { saJson, sheetSinistro }, podeEditar = auth.papel === "gerencial";
+  const cfg = { saJson, sheetSinistro, sheetVistorias }, podeEditar = auth.papel === "gerencial";
   if (req.method === "GET") {
-    try {
-      const saida = await carregarComissao(cfg, tipo);
-      if (!podeEditar) delete saida.admissoes;   // a lista completa só serve para editar
-      return json(res, 200, { ...saida, podeEditar });
-    }
+    try { return json(res, 200, { ...(await carregarComissao(cfg, tipo)), podeEditar }); }
     catch (e) { return json(res, 502, { erro: "Falha ao ler o Google Sheets: " + (e && e.message || e) }); }
   }
   if (!podeEditar) return json(res, 403, { erro: "Só a coordenação pode alterar a comissão." });

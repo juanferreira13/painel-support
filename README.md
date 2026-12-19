@@ -39,12 +39,15 @@ os dois; os analistas veem só **Comissão Analistas** e os reguladores só **Co
   Arquivado, cancelado e EXCLUIR ficam fora; `ARQUIVADO CONSIDERAR` e `CANCELADO CONSIDERAR` entram. Cada evento e cada
   vistoria valem R$ 5,00. Tem direito quem completa 3 meses de casa até o último dia do mês; os eventos de quem ainda não
   tem são divididos igualmente entre quem tem direito e teve evento no mês. Sem data de admissão, a pessoa fica sem cálculo.
-- **Reguladores** — vistorias digitadas x R$ 30,00. A regra dos 3 meses não se aplica.
+- **Reguladores** — vistorias x R$ 30,00. A regra dos 3 meses não se aplica.
+- **Vistorias (dos dois)** — planilha ANALISTAS (`SHEET_VISTORIAS`, só leitura; `api/_vistorias.js`), uma aba "VISTORIA
+  PRESENCIAL" por mês; a do mês corrente não traz o mês no nome. Conta a linha com DATA REALIZADA no mês da aba, como nos
+  quadros da própria planilha; sem analista (ou regulador) ela não entra e aparece num aviso. O primeiro nome vira o nome
+  completo quando só uma pessoa da base tem aquele nome.
 
 A coordenação informa, edita ou apaga a data de admissão clicando nela (tabela da comissão ou quadro das admissões).
-O que ela digita fica em duas abas da planilha gerencial, criadas na primeira gravação: **COMISSÃO ADMISSÃO**
-(analista e data de admissão) e **COMISSÃO VISTORIAS** (mês, função, nome e quantidade). O integrador não mexe nelas, então a
-atualização da base não apaga nada. O cálculo é refeito a cada abertura: se um status mudar no SGA, o mês antigo muda junto.
+O que ela digita fica na aba **COMISSÃO ADMISSÃO** da planilha gerencial, criada na primeira gravação. O integrador não
+mexe nela, então a atualização da base não apaga nada. O cálculo é refeito a cada abertura: se um status mudar no SGA, o mês antigo muda junto.
 
 ### Status fechados nos gráficos (cancelado/arquivado)
 

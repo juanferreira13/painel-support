@@ -431,8 +431,8 @@
     const info = el("span");
     const pag = el("span", { class: "paginas" });
     const seletorWrap = el("label", { class: "lista-tamanho" });
-    seletorWrap.append(el("span", null, "Processos por página"));
-    const seletor = el("select", { "aria-label": "Quantidade de processos por página" });
+    seletorWrap.append(el("span", null, (cfg.unidade || "Processos") + " por página"));
+    const seletor = el("select", { "aria-label": "Quantidade por página" });
     for (const qtd of [10, 20, 40, 100]) seletor.append(el("option", { value: String(qtd) }, String(qtd)));
     seletor.value = String(L.porPagina);
     seletorWrap.append(seletor);

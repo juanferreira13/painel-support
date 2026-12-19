@@ -1,8 +1,8 @@
 /* ------------------------------------------------------------------------- *
  * comissao.js — dashboards "Comissão Analistas" e "Comissão Reguladores".
  *
- * O cálculo vem pronto de /api/comissao (regras em api/_comissao.js); aqui ficam os filtros, os cards e os dois
- * campos que só a coordenação digita: a data de admissão dos analistas e a quantidade de vistorias.
+ * O cálculo vem pronto de /api/comissao (regras em api/_comissao.js); aqui ficam os filtros, os cards e o único campo
+ * digitado, só pela coordenação: a data de admissão dos analistas.
  * ------------------------------------------------------------------------- */
 (function () {
   "use strict";
@@ -15,32 +15,6 @@
   function seloDireito(direito, completa) {
     if (!direito) return el("span", null, "—");
     return el("span", { class: "selo-direito " + direito }, FAZ_PARTE[direito] + (direito === "nao" && completa ? " · 3 meses em " + dataBr(completa) : ""));
-  }
-
-  // Quantidade digitada na tabela: grava ao sair do campo, com Enter ou depois de uma pausa. `gravar(v)` devolve o erro ou "".
-  function campoQuantidade(valor, rotulo, gravar) {
-    const inp = el("input", { type: "text", inputmode: "numeric", maxlength: "4", class: "edit-cel quantidade", "aria-label": rotulo, autocomplete: "off" });
-    inp.value = valor == null ? "" : String(valor);
-    let confirmado = inp.value, pedido = inp.value, espera = null;
-    const marcar = (classe, aviso) => { inp.classList.remove("salvo", "erro"); if (classe) inp.classList.add(classe); inp.title = aviso || ""; };
-    async function enviar() {
-      clearTimeout(espera);
-      const texto = inp.value.trim();
-      if (!/^\d*$/.test(texto)) { marcar("erro", "Use só números. Não foi salvo."); return; }
-      const v = texto && String(Number(texto));
-      if (v === pedido) return;
-      pedido = v;
-      const erro = await gravar(v);
-      if (!erro) confirmado = v; else if (pedido === v) pedido = confirmado;
-      if (inp.value.trim() !== texto) return;   // a pessoa continuou digitando
-      marcar(erro ? "erro" : "salvo", erro);
-      if (!erro) setTimeout(() => inp.classList.remove("salvo"), 2200);
-    }
-    inp.addEventListener("input", () => { marcar(""); clearTimeout(espera); espera = setTimeout(enviar, 1500); });
-    inp.addEventListener("blur", enviar);
-    inp.addEventListener("click", (ev) => ev.stopPropagation());   // o clique na linha filtra o painel
-    inp.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Enter") enviar(); });
-    return inp;
   }
 
   /* Janela da data de admissão: incluir, trocar ou apagar. aoSalvar(data) grava ("" apaga) e devolve o erro ou "". */
@@ -103,7 +77,9 @@
         const e = Object.fromEntries(nomes.map((c, i) => [c, l[i]]));
         return { analista: e.analista || SEM_ANALISTA, statusSga: e.status, dataComunicado: e.data, protocoloSga: e.protocolo, nome: e.nome, placa: e.placa, cobertura: e.tipo, evento: e.evento };
       });
-      dados = Object.assign(j, { eventos });
+      const deVistoria = (j.vistorias && j.vistorias.campos) || [];
+      const vistorias = ((j.vistorias && j.vistorias.linhas) || []).map((l) => Object.fromEntries(deVistoria.map((c, i) => [c, l[i]])));
+      dados = Object.assign(j, { eventos, vistorias });
     }
     try { receber(await pedir()); }
     catch (e) {
@@ -117,9 +93,10 @@
     if (!naTela()) return;
 
     const edita = !!dados.podeEditar;
-    const estado = { mes: dados.meses[0], pessoa: [], fsga: [], _multi: {} };
-    const extras = new Map();   // mês -> nomes incluídos agora, ainda sem quantidade
+    const estado = { mes: dados.meses[0], pessoa: [], fsga: [], _multi: {} }, estadoVist = { _multi: {} };   // cada lista guarda a própria ordem e página
     const campoPessoa = ehAnalista ? "Analista" : "Regulador";
+    const cfgVist = { ordemPadrao: "data", unidade: "Vistorias", colunas: [{ rot: "Data realizada", key: "data", classe: "fixo", tipo: "data" }, { rot: "Tipo", key: "tipo", classe: "fixo" }, { rot: "Nome", key: "nome" },
+      { rot: "Placa", key: "placa", classe: "fixo" }, { rot: campoPessoa, key: "pessoa" }, { rot: "Observação", key: "obs" }] };
 
     /* ------------------------------------------------ gravação: uma de cada vez, para a resposta mais nova ser a última */
     let fila = Promise.resolve(), salvando = 0;
@@ -137,7 +114,7 @@
 
     /* ------------------------------------------------ filtros */
     const sec = el("section", { class: "filtros", "aria-label": "Filtros" }), barra = el("div", { class: "largura" });
-    const mudou = () => { if (estado.lista) estado.lista.pagina = 0; atualizar(); };
+    const mudou = () => { for (const e of [estado, estadoVist]) if (e.lista) e.lista.pagina = 0; atualizar(); };
     const { campoMulti, fecharPopovers, rotularCampo } = H.criadorMulti(barra, estado, mudou, (id) => GS.fonteFiltro(cfg, id));
     const selMes = el("select"), labMes = rotularCampo("mes", "Mês", selMes);
     const sincMes = () => {
@@ -169,21 +146,20 @@
     };
     const cTabela = comExportar("", `Comissão por ${campoPessoa.toLowerCase()}`, ehAnalista
       ? `Cada evento e cada vistoria valem ${R$(v$.evento)}. Os eventos de quem ainda não completou 3 meses são divididos igualmente entre os analistas com direito que tiveram evento no mês. Clique em um analista para filtrar.`
-      : `Cada vistoria vale ${R$(v$.vistoriaReguladores)}. Clique em um regulador para filtrar.`);
-    const tabelaCx = el("div", { class: "rolagem" }), abaixo = el("div");
-    cTabela.corpo.append(tabelaCx, abaixo);
-    const cBarras = H.cartao(ehAnalista ? "quatro par-comissao" : "cinco", "Total da comissão", `Em reais, por ${campoPessoa.toLowerCase()}. Clique para filtrar.`);
+      : `Cada vistoria vale ${R$(v$.vistoriaReguladores)}. As quantidades vêm da planilha de vistorias. Clique em um regulador para filtrar.`);
+    const tabelaCx = el("div", { class: "rolagem" });
+    cTabela.corpo.append(tabelaCx);
+    const cBarras = H.cartao(ehAnalista ? "quatro par-comissao" : "", "Total da comissão", `Em reais, por ${campoPessoa.toLowerCase()}. Clique para filtrar.`);
     grade.append(cTabela.c, cBarras.c);
+    const cVistMes = H.cartao("", `Vistorias por mês e ${campoPessoa.toLowerCase()}`, `Quantidades da planilha de vistorias, pela data realizada. Clique em um número ou em um total para ver aquele mês ou aquele ${campoPessoa.toLowerCase()}.`);
+    const cListaVist = comExportar("", "Vistorias do mês", "");
     let cAdmissao, cMatriz, cLista;
     if (ehAnalista) {
-      cAdmissao = H.cartao("oito par-comissao", "Data de admissão dos analistas", "Quem teve evento nos 3 meses que terminam no mês escolhido. " + (edita ? "Clique na data para informar, editar ou apagar. Ela fica guardada e não se perde quando a base é atualizada." : "A data é preenchida pela coordenação."));
+      cAdmissao = H.cartao("oito par-comissao", "Data de admissão dos analistas", "Quem teve evento nos 3 meses que terminam no mês escolhido, ou vistoria no mês. " + (edita ? "Clique na data para informar, editar ou apagar. Ela fica guardada e não se perde quando a base é atualizada." : "A data é preenchida pela coordenação."));
       cMatriz = H.cartao("", "Eventos por analista e status SGA", "Eventos do mês pela data do comunicado. Arquivado, cancelado e excluir não entram; os marcados como CONSIDERAR entram. Clique em um número ou em um total para ver os eventos.");
       cLista = comExportar("", "Eventos do mês", "");
-      grade.append(cAdmissao.c, cMatriz.c, cLista.c);
-    } else {
-      cMatriz = H.cartao("sete", "Vistorias por mês e regulador", "Quantidades digitadas pela coordenação. Clique em um número ou em um total para ver aquele mês ou aquele regulador.");
-      grade.append(cMatriz.c);
-    }
+      grade.append(cAdmissao.c, cMatriz.c, cVistMes.c, cLista.c, cListaVist.c);
+    } else grade.append(cVistMes.c, cListaVist.c);
 
     const filtraPessoa = (nome) => { H.alterna(estado.pessoa, nome); mudou(); };
     const daPessoa = (nome) => !estado.pessoa.length || estado.pessoa.includes(nome);
@@ -216,44 +192,32 @@
     const direitoEm = (p) => (!p.admissao ? "pendente" : p.completa.slice(0, 7) <= estado.mes ? "sim" : "nao");
     let linhasTela = [], desenhoTabela = "", celulas = new Map();
 
-    function linhasComissao(doStatus) {
-      const mes = dados.comissao[estado.mes].linhas, tem = new Set(mes.map((l) => l.nome)), fora = [];
-      const nova = (nome) => { if (!tem.has(nome)) { const p = ehAnalista && (dados.admissoes || {})[nome] || { admissao: "", completa: "" };
-        tem.add(nome); fora.push({ nome, ...p, direito: ehAnalista ? direitoEm(p) : "", incluido: true, eventos: 0, vistorias: null, valorEventos: 0, divisao: 0, valorVistorias: 0, total: 0 }); } };
-      if (edita) {
-        if (!ehAnalista) for (const p of dados.equipe[estado.mes]) nova(p.nome);
-        for (const nome of extras.get(estado.mes) || []) nova(nome);
-      }
-      return mes.concat(fora).filter((l) => daPessoa(l.nome) && (!doStatus || doStatus.has(l.nome))).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-    }
+    const linhasComissao = (doStatus) => dados.comissao[estado.mes].linhas.filter((l) => daPessoa(l.nome) && (!doStatus || doStatus.has(l.nome)));
     function desenharTabela(linhas) {
       linhasTela = linhas;
       const desenho = estado.mes + "|" + linhas.map((l) => l.nome).join("|");
-      if (desenho !== desenhoTabela) {   // só refaz quando muda quem aparece: assim quem está digitando não perde o campo
+      if (desenho !== desenhoTabela) {   // só refaz quando muda quem aparece: assim o foco continua no botão da data
         desenhoTabela = desenho; celulas = new Map();
-        const t = el("table", { class: "dados comissao" }), cab = el("tr"), corpo = el("tbody"), mes = estado.mes;
+        const t = el("table", { class: "dados comissao" }), cab = el("tr"), corpo = el("tbody");
         for (const [rot] of COLUNAS) cab.append(el("th", { scope: "col" }, rot));
         t.appendChild(el("thead")).append(cab);
         for (const l of linhas) {
           const tr = el("tr", { tabindex: "0", role: "button" }), tds = COLUNAS.map(() => el("td"));
           tds[0].textContent = l.nome;
-          const iV = COLUNAS.findIndex((c) => c[2] === "vistorias");
-          let campo = null;
-          if (edita) tds[iV].append(campo = campoQuantidade(l.vistorias, `Vistorias de ${l.nome} em ${mesRotulo(mes)}`, (v) => salvar({ vistorias: { mes, nome: l.nome, quantidade: v } })));
           tr.append(...tds); aoAtivar(tr, () => filtraPessoa(l.nome));
-          corpo.append(tr); celulas.set(l.nome, { tr, tds, campo });
+          corpo.append(tr); celulas.set(l.nome, { tr, tds });
         }
-        if (!linhas.length) { const tr = el("tr"); tr.append(el("td", { colspan: COLUNAS.length, class: "vazio" }, ehAnalista ? "Nenhum analista com os filtros atuais." : "Nenhuma vistoria digitada neste mês.")); corpo.append(tr); }
+        if (!linhas.length) { const tr = el("tr"); tr.append(el("td", { colspan: COLUNAS.length, class: "vazio" }, ehAnalista ? "Nenhum analista com os filtros atuais." : "Nenhuma vistoria com os filtros atuais.")); corpo.append(tr); }
         const pe = el("tr"); celulas.set("", { tds: COLUNAS.map((c, i) => { const td = el(i ? "td" : "th", i ? null : { scope: "row" }, i ? "" : "Total"); pe.append(td); return td; }) });
         t.append(corpo); t.appendChild(el("tfoot")).append(pe);
         tabelaCx.replaceChildren(t);
       }
       for (const l of linhas) {
-        const { tr, tds, campo } = celulas.get(l.nome);
+        const { tr, tds } = celulas.get(l.nome);
         tr.classList.toggle("ativa", ativa(l.nome));
         tr.setAttribute("aria-label", `${l.nome}: ${semCalculo(l) ? "comissão não calculada" : R$(l.total)}. Filtrar`);
         COLUNAS.forEach((c, i) => {
-          if (!i || (campo && c[2] === "vistorias")) return;
+          if (!i) return;
           if (c[4] === "admissao") { celulaAdmissao(tds[i], l.nome, l.admissao); return; }
           if (c[4] === "direito") { tds[i].replaceChildren(seloDireito(l.direito, l.completa)); return; }
           tds[i].textContent = textoCelula(l, c, R$); tds[i].classList.toggle("zero", !c[1](l));
@@ -261,32 +225,9 @@
       }
       COLUNAS.forEach((c, i) => { if (i && c[2]) celulas.get("").tds[i].textContent = c[3] ? R$(soma(linhas, c[2])) : nf.format(soma(linhas, c[2])); });
     }
-    // Incluir quem não aparece sozinho (ex.: regulador que não está como vistoriador na base)
-    if (edita) {
-      const f = el("form", { class: "incluir-nome" }), lista = el("datalist", { id: "nomes-comissao" });
-      const inp = el("input", { type: "text", list: "nomes-comissao", class: "edit-cel", maxlength: "80", placeholder: `Nome do ${campoPessoa.toLowerCase()}`, "aria-label": `Nome do ${campoPessoa.toLowerCase()} para incluir`, autocomplete: "off" });
-      const aviso = el("span", { class: "sub", role: "status" });
-      const conhecidos = () => [...new Set(dados.meses.flatMap((m) => dados.equipe[m].map((p) => p.nome)))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-      lista.append(...conhecidos().map((n) => el("option", { value: n })));
-      f.append(el("span", null, `Falta algum ${campoPessoa.toLowerCase()} na tabela? Inclua o nome:`), inp, lista, el("button", { class: "botao claro", type: "submit" }, "Incluir"), aviso);
-      f.addEventListener("submit", (ev) => {
-        ev.preventDefault();
-        const nome = inp.value.trim().toUpperCase().replace(/\s+/g, " ");
-        if (!/^\p{L}[\p{L}\p{M}\p{N} .'’()-]{1,79}$/u.test(nome)) { aviso.textContent = "Escreva o nome começando com uma letra."; return; }
-        aviso.textContent = ""; inp.value = "";
-        if (!extras.has(estado.mes)) extras.set(estado.mes, new Set());
-        extras.get(estado.mes).add(nome);
-        if (!daPessoa(nome)) estado.pessoa.length = 0;
-        estado.fsga.length = 0;
-        mudou();
-        const c = celulas.get(nome); if (c && c.campo) c.campo.focus();
-      });
-      abaixo.append(f);
-    }
     const tituloMes = () => mesRotulo(estado.mes) + (estado.mes === dados.mesAtual ? " (em andamento)" : "");
     const totais = (fmt) => COLUNAS.map((c, i) => (!i ? "Total" : !c[2] ? "" : c[3] ? fmt(soma(linhasTela, c[2])) : nf.format(soma(linhasTela, c[2]))));
-    const linhasExportar = (fmt) => linhasTela.filter((l) => !l.incluido)
-      .map((l) => COLUNAS.map((c, i) => (i ? textoCelula(l, c, fmt) : l.nome))).concat([totais(fmt)]);
+    const linhasExportar = (fmt) => linhasTela.map((l) => COLUNAS.map((c, i) => (i ? textoCelula(l, c, fmt) : l.nome))).concat([totais(fmt)]);
     const arquivo = (ext) => `${chave}-${estado.mes}.${ext}`;
     cTabela.exp.csv.addEventListener("click", () => GS.exportarCsv(arquivo("csv"), COLUNAS.map((c) => c[0]), linhasExportar(valorCsv)));
     cTabela.exp.pdf.addEventListener("click", () => GS.exportarPdf(arquivo("pdf"), {
@@ -323,9 +264,9 @@
       }
     }
 
-    /* ------------------------------------------------ matriz de vistorias dos reguladores (cada vistoria = uma linha) */
+    /* ------------------------------------------------ matriz de vistorias por mês: o clique escolhe o mês e a pessoa */
     let antesDoClique = null;
-    const cliqueMatriz = ehAnalista ? null : {
+    const cliqueMatriz = {
       ativa: (mes, nome) => (mes === undefined || mes === estado.mes) && (nome === undefined || (estado.pessoa.length === 1 && estado.pessoa[0] === nome)),
       clicar(mes, nome) {
         const foto = { mes: estado.mes, pessoa: estado.pessoa.slice() };
@@ -339,6 +280,15 @@
     const comRolagem = (card) => { let r = card.corpo.querySelector(".rolagem"); if (!r) { r = el("div", { class: "rolagem" }); card.corpo.replaceChildren(r); } return r; };
     const aviso = (classe, texto) => { const a = el("div", { class: "aviso " + classe }); a.append(GS.svgIcone(GS.ICONES[classe === "atencao" ? "atraso" : "info"], classe === "atencao" ? "var(--aviso)" : "var(--verde-600)", 18), el("p", null, texto)); return a; };
 
+    // o que ficou de fora da contagem de vistorias do mês, com a placa para achar a linha na planilha
+    function notasVistoria() {
+      const aba = dados.abasVistoria[estado.mes], rot = mesRotulo(estado.mes), um = (l) => l.length === 1;
+      if (dados.vistoriasErro) return [aviso("atencao", "Não foi possível ler a planilha de vistorias agora. Os valores abaixo estão sem as vistorias.")];
+      if (!aba) return [aviso("info", `A planilha de vistorias não tem vistorias de ${rot}.`)];
+      const nota = (lista, motivo) => (lista.length ? [aviso("info", `${plural(lista.length, "vistoria", "vistorias")} da aba “${aba.aba}” ${um(lista) ? "está" : "estão"} ${motivo} e não ${um(lista) ? "entra" : "entram"} em ${rot}: ${lista.join(", ")}.`)] : []);
+      return [...nota(aba.semPessoa, `sem ${campoPessoa.toLowerCase()}`), ...nota(aba.semData, "sem data realizada"), ...nota(aba.foraDoMes, "com data de outro mês")];
+    }
+
     function atualizar() {
       const mesAberto = estado.mes === dados.mesAtual, notas = [], ind = [];
       const doMes = dados.eventos.filter((e) => e.dataComunicado.slice(0, 7) === estado.mes);
@@ -349,7 +299,7 @@
       const opcoes = (nomes) => [["", "Todos"], ...[...new Set(nomes)].sort((a, b) => a.localeCompare(b, "pt-BR")).map((n) => [n, n])];
       estado._multi.pessoa.recompor(opcoes(ehAnalista
         ? doMes.filter((e) => !estado.fsga.length || estado.fsga.includes(e.statusSga)).map((e) => e.analista).concat(estado.fsga.length ? [] : mes.linhas.map((l) => l.nome), estado.fsga.length ? [] : dados.equipe[estado.mes].map((p) => p.nome))
-        : dados.meses.flatMap((m) => dados.comissao[m].linhas.map((l) => l.nome)).concat(edita ? dados.equipe[estado.mes].map((p) => p.nome) : [])));
+        : dados.meses.flatMap((m) => dados.comissao[m].linhas.map((l) => l.nome))));
       if (ehAnalista) estado._multi.fsga.recompor(opcoes(doMes.filter((e) => daPessoa(e.analista)).map((e) => e.statusSga)));
 
       if (ehAnalista) {
@@ -362,14 +312,15 @@
         ind.push(["Eventos do mês", nf.format(eventos.length), eventos.length === doMes.length ? "arquivados e cancelados fora" : `de ${nf.format(doMes.length)} no mês`, "tabela"],
           ["Analistas com direito", `${comDireito} de ${linhas.length}`, "3 meses de casa até o fim do mês", "analistas"],
           ["Comissão de eventos", R$(valorEventos), divididos ? `${R$(divididos)} vieram da divisão` : `${R$(v$.evento)} por evento`, "dinheiro"],
-          ["Comissão de vistorias", R$(soma(linhas, "valorVistorias")), plural(soma(vist, "vistorias"), "vistoria", "vistorias") + ` × ${R$(v$.vistoriaAnalistas)}`, "reguladores"],
+          ["Vistorias do mês", nf.format(soma(linhas, "vistorias")), "da planilha de vistorias", "reguladores"],
+          ["Comissão de vistorias", R$(soma(linhas, "valorVistorias")), plural(soma(vist, "vistorias"), "vistoria", "vistorias") + ` × ${R$(v$.vistoriaAnalistas)}`, "dinheiro"],
           ["Total da comissão", R$(soma(linhas, "total")), mesAberto ? "mês em andamento" : mesRotulo(estado.mes), "dinheiro"]);
       } else {
         const com = linhas.filter((l) => l.vistorias);
-        if (!mes.linhas.length && !edita) notas.push(aviso("info", `Nenhuma vistoria digitada em ${mesRotulo(estado.mes)}. As quantidades são preenchidas pela coordenação.`));   // para quem digita, a página não pode "subir" ao salvar a primeira
-        ind.push(["Vistorias do mês", nf.format(soma(linhas, "vistorias")), "digitadas pela coordenação", "tabela"], ["Reguladores com vistoria", nf.format(com.length), mesRotulo(estado.mes), "reguladores"],
+        ind.push(["Vistorias do mês", nf.format(soma(linhas, "vistorias")), "da planilha de vistorias", "tabela"], ["Reguladores com vistoria", nf.format(com.length), mesRotulo(estado.mes), "reguladores"],
           ["Total da comissão", R$(soma(linhas, "total")), `${R$(v$.vistoriaReguladores)} por vistoria`, "dinheiro"]);
       }
+      notas.push(...notasVistoria());
       if (mesAberto) notas.push(aviso("info", "Mês em andamento: os valores mudam até o fim do mês."));
       avisos.replaceChildren(...notas);
       resumo.replaceChildren(...ind.map(([r, v, n, ic]) => H.indicadorFixo(r, v, n, ic)));
@@ -380,23 +331,26 @@
         G.matriz(comRolagem(cMatriz), eventos, (e) => e.analista, (e) => e.statusSga, celula.clicar, "Analista", "Status SGA", celula.ativa, { unidade: "eventos" });
         cLista.sub.textContent = `${plural(eventos.length, "evento", "eventos")} em ${tituloMes()}. Ordene clicando nos títulos das colunas.`;
         H.listaProcessos(cLista.corpo, eventos, cfg, estado);
-      } else {
-        const todas = dados.meses.flatMap((m) => dados.comissao[m].linhas.filter((l) => daPessoa(l.nome)).flatMap((l) => Array.from({ length: l.vistorias }, () => ({ mes: m, nome: l.nome }))));
-        if (todas.length) G.matriz(comRolagem(cMatriz), todas, (v) => v.mes, (v) => v.nome, cliqueMatriz.clicar, "Mês", "Regulador", cliqueMatriz.ativa, { unidade: "vistorias" });
-        else comRolagem(cMatriz).replaceChildren(el("div", { class: "vazio" }, "Nenhuma vistoria digitada ainda."));
       }
+      const todas = dados.vistorias.filter((v) => daPessoa(v.pessoa)), vistorias = todas.filter((v) => v.data.slice(0, 7) === estado.mes && (!doStatus || doStatus.has(v.pessoa)));
+      if (todas.length) G.matriz(comRolagem(cVistMes), todas, (v) => v.data.slice(0, 7), (v) => v.pessoa, cliqueMatriz.clicar, "Mês", campoPessoa, cliqueMatriz.ativa, { unidade: "vistorias" });
+      else comRolagem(cVistMes).replaceChildren(el("div", { class: "vazio" }, "Nenhuma vistoria com os filtros atuais."));
+      cListaVist.sub.textContent = `${plural(vistorias.length, "vistoria", "vistorias")} em ${tituloMes()}. Ordene clicando nos títulos das colunas.`;
+      H.listaProcessos(cListaVist.corpo, vistorias, cfgVist, estadoVist);
       for (const id in estado._multi) estado._multi[id].sincroniza();
     }
-    if (ehAnalista) {
-      const cab = cfg.colunas.map((c) => c.rot), linhasLista = () => (estado.ordenadas || []).map((p) => cfg.colunas.map((c) => H.valorColuna(p, c, cfg)));
-      cLista.exp.csv.addEventListener("click", () => GS.exportarCsv(`eventos-${arquivo("csv")}`, cab, linhasLista()));
-      cLista.exp.pdf.addEventListener("click", () => GS.exportarPdf(`eventos-${arquivo("pdf")}`, { titulo: `Eventos da comissão · ${tituloMes()}`, subtitulo: cLista.sub.textContent,
-        filtros: H.resumoFiltros(estado, ["Mês: " + tituloMes()]), indicadores: [], cabecalho: cab, linhas: linhasLista() }));
+    function exportarLista(card, cfgLista, est, nome, titulo) {
+      const cab = cfgLista.colunas.map((c) => c.rot), linhas = () => (est.ordenadas || []).map((p) => cfgLista.colunas.map((c) => H.valorColuna(p, c, cfgLista)));
+      card.exp.csv.addEventListener("click", () => GS.exportarCsv(`${nome}-${arquivo("csv")}`, cab, linhas()));
+      card.exp.pdf.addEventListener("click", () => GS.exportarPdf(`${nome}-${arquivo("pdf")}`, { titulo: `${titulo} · ${tituloMes()}`, subtitulo: card.sub.textContent,
+        filtros: H.resumoFiltros(estado, ["Mês: " + tituloMes()]), indicadores: [], cabecalho: cab, linhas: linhas() }));
     }
+    if (ehAnalista) exportarLista(cLista, cfg, estado, "eventos", "Eventos da comissão");
+    exportarLista(cListaVist, cfgVist, estadoVist, "vistorias", "Vistorias da comissão");
     atualizar();
 
-    // Ao voltar para a aba do navegador, busca de novo (se ninguém estiver digitando nem salvando)
-    const digitando = () => salvando > 0 || (document.activeElement && area.contains(document.activeElement) && document.activeElement.tagName === "INPUT");
+    // Ao voltar para a aba do navegador, busca de novo (se ninguém estiver com a janela da data aberta nem salvando)
+    const digitando = () => salvando > 0 || !!document.querySelector("dialog.janela[open]");
     async function aoVoltar() {
       if (!area.isConnected) { document.removeEventListener("visibilitychange", aoVoltar); return; }
       if (document.hidden || digitando()) return;
