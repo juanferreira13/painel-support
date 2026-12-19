@@ -76,6 +76,7 @@
       ordemPadrao: "protocoloSga", ordemCrescente: true,   // lista em ordem de protocolo do SGA
       pulosProtocolo: true,   // cartão e selo dos pulos na sequência de protocolos (ONLINE/NOTIFICADO)
       semPorStatus: true,   // não mostra "Por status (SGA)" — a matriz SIGA×SGA já cobre
+      matrizLarga: true,    // a matriz SIGA×SGA ocupa a largura toda
       porTarefa: true,      // troca o gráfico "Por cidade" por "Por tarefa"
       // campos editáveis (preenchimento) — refletem PARTICIPAÇÃO, OBSERVAÇÃO + acompanhamento
       campos: [

@@ -1407,7 +1407,10 @@
         if (cards.evento) barrasPorCampo(cards.evento.corpo, linhas, (p) => p.evento || "", null, togFil("evento"), estado, "evento", 12);
         if (cards.cobertura) barrasPorCampo(cards.cobertura.corpo, linhas, (p) => p.cobertura || "", null, togFil("cobertura"), estado, "cobertura", 12);
         if (cards.cidade) barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFil("cidade"), estado, "cidade", 12);
-        if (cards.matriz) matrizStatusAgrupada(cards.matriz.corpo, linhasStatus, "Status SIGA", "Status SGA", true);
+        if (cards.matriz) {
+          const caixa = el("div", { class: "rolagem" }); cards.matriz.corpo.replaceChildren(caixa);   // matriz larga rola dentro do card
+          matrizStatusAgrupada(caixa, linhasStatus, "Status SIGA", "Status SGA", true);
+        }
         if (cards.tarefaPessoa) {
           const comTarefa = linhas.filter((p) => norm(p.tarefa));
           const caixa = el("div", { class: "rolagem" }); cards.tarefaPessoa.corpo.replaceChildren(caixa);
