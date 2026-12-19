@@ -47,7 +47,8 @@ async function comPlanilha(abas, fn) {
   try { await fn({ p, enviar, carregar: () => carregarTudo({ saJson, sheetSinistro: 'g', sheetReguladores: 'r' }) }); }
   finally { globalThis.fetch = original; for (const k in process.env) if (!(k in env)) delete process.env[k]; Object.assign(process.env, env); }
 }
-const reg = (protocolo, valor) => ({ registros: [{ protocolo, campo: 'regularizadoPor', valor }] });
+const iso = (br) => br.split('/').reverse().join('-'), DIA = dia(1), DIA2 = dia(2);
+const reg = (protocolo, valor, data = iso(DIA)) => ({ registros: [{ protocolo, campo: 'regularizadoPor', valor }, ...(data == null ? [] : [{ protocolo, campo: 'dataRegularizacao', valor: valor ? data : '' }])] });
 
 test('lista começa com os nomes do histórico dos últimos 3 meses, sem repetir', () => comPlanilha(base(), async ({ p, carregar }) => {
   const r = await carregar();
@@ -63,23 +64,69 @@ test('vistoria inicial aparece em qualquer processo que esteja na base', () => c
 test('regularizado por: cria o título na coluna livre, grava, edita, limpa e volta na leitura', () => comPlanilha(base(), async ({ p, enviar, carregar }) => {
   const aba = p.abas['BASE VISTORIA INICIAL'], por = async (k) => (await carregar()).processos.find((x) => x.protocoloSiga === k).regularizadoPor;
   assert.equal((await enviar(reg('2026-1', 'LUCAS BRITO'))).statusCode, 200);
-  assert.deepEqual(aba.slice(0, 2), [['NUMERO', 'REGULADOR ANALISTA', 'DATA DA ANALISE', 'REGULARIZADO POR'], ['2026-1', 'LUIZ', '18/11/2026', 'LUCAS BRITO']]);
+  assert.deepEqual(aba.slice(0, 2), [['NUMERO', 'REGULADOR ANALISTA', 'DATA DA ANALISE', 'REGULARIZADO POR', 'DATA DA REGULARIZAÇÃO'], ['2026-1', 'LUIZ', '18/11/2026', 'LUCAS BRITO', DIA]]);
   assert.deepEqual(p.abas['LISTA REGULARIZADO POR'], [['REGULARIZADO POR'], ['LUCAS BRITO'], ['OZAIR JUNIOR']], 'a primeira gravação cria a aba da lista');
   assert.equal(await por('2026-1'), 'LUCAS BRITO');
   await enviar(reg('2026-1', 'OZAIR JUNIOR'));
   assert.equal(await por('2026-1'), 'OZAIR JUNIOR');
-  await enviar(reg('2026-1', ''));
+  // só a data muda: o nome fica
+  assert.equal((await enviar({ registros: [{ protocolo: '2026-1', campo: 'dataRegularizacao', valor: iso(DIA2) }] })).statusCode, 200);
+  assert.deepEqual(aba[1].slice(3), ['OZAIR JUNIOR', DIA2]);
+  // limpar o nome limpa a data
+  await enviar(reg('2026-1', '', null));
+  assert.deepEqual(aba[1].slice(3), ['', '']);
   assert.equal(await por('2026-1'), '');
   assert.equal(aba[1][2], '18/11/2026', 'a data da vistoria não muda');
   // processo que ainda não está na base: linha nova, sem data
   await enviar(reg('2026-2', 'OZAIR JUNIOR'));
-  assert.deepEqual(aba.at(-1), ['2026-2', '', '', 'OZAIR JUNIOR']);
+  assert.deepEqual(aba.at(-1), ['2026-2', '', '', 'OZAIR JUNIOR', DIA]);
   const depois = await carregar();
   assert.equal(depois.vistorias.some((v) => v.protocolo === '2026-2'), false, 'sem data não conta como vistoria');
+  assert.deepEqual(depois.regularizacoes, [{ protocolo: '2026-2', pessoa: 'OZAIR JUNIOR', data: iso(DIA) }], 'vai para o gráfico de regularizações');
   // e a data pode ser preenchida e editada depois, sem mexer no nome
   await enviar({ registros: [{ protocolo: '2026-2', campo: 'dataRegulagem', valor: '2026-12-01' }] });
-  assert.deepEqual(aba.at(-1), ['2026-2', '', '01/12/2026', 'OZAIR JUNIOR']);
+  assert.deepEqual(aba.at(-1), ['2026-2', '', '01/12/2026', 'OZAIR JUNIOR', DIA]);
 }));
+
+test('a coluna do nome já existe na planilha: a da data entra na próxima coluna livre', () => comPlanilha(base(), async ({ p, enviar, carregar }) => {
+  const aba = p.abas['BASE VISTORIA INICIAL']; aba[0].push('REGULARIZADO POR'); aba[1].push('THAIS');
+  const antes = await carregar();
+  assert.deepEqual([antes.processos.find((x) => x.protocoloSiga === '2026-1').regularizadoPor, antes.regularizacoes], ['THAIS', []], 'sem data não entra no gráfico');
+  // só a data: o nome salvo vale mesmo fora da lista
+  assert.equal((await enviar({ registros: [{ protocolo: '2026-1', campo: 'dataRegularizacao', valor: iso(DIA) }] })).statusCode, 200);
+  assert.deepEqual(aba.slice(0, 2), [['NUMERO', 'REGULADOR ANALISTA', 'DATA DA ANALISE', 'REGULARIZADO POR', 'DATA DA REGULARIZAÇÃO'], ['2026-1', 'LUIZ', '18/11/2026', 'THAIS', DIA]]);
+  assert.equal((await carregar()).processos.find((x) => x.protocoloSiga === '2026-1').dataRegularizacao, iso(DIA));
+}));
+
+test('regularizado por: a data é obrigatória e não pode ser futura nem ter o ano errado', () => comPlanilha(base(), async ({ p, enviar }) => {
+  const amanha = new Date(Date.now() + 48 * 3600e3).toISOString().slice(0, 10);
+  for (const data of [null, '', '0002-12-15', '2002-12-15', amanha, '15/12/2026']) assert.equal((await enviar(reg('2026-1', 'LUCAS BRITO', data))).statusCode, 400, String(data));
+  assert.equal((await enviar({ registros: [{ protocolo: '2026-1', campo: 'dataRegularizacao', valor: '' }] })).statusCode, 400);
+  assert.deepEqual(p.abas['BASE VISTORIA INICIAL'][1], ['2026-1', 'LUIZ', '18/11/2026']);
+}));
+
+test('coluna do regulador acompanha o Reg. orçamentista do painel', () => {
+  const abas = base();
+  abas.REGULADORES = [['PROTOCOLO SIGA', 'REGULADOR SGA'], ['2026-1', 'LUCAS BRITO DE MORAIS'], ['2026-2', 'RAFAEL COUTO'], ['2026-4', 'Não informado'], ['2026-5', 'ANA'], ['2026-5', 'BIA']];
+  abas.SGA = [['PROTOCOLO'], ['10']];
+  abas['BASE VISTORIA INICIAL'].push(['2026-2', '', '01/12/2026'], ['2026-4', 'MARCOS', '02/12/2026'], ['2026-5', 'CARLA', '03/12/2026'], ['2026-9', 'FORA DO PAINEL', '04/12/2026']);
+  return comPlanilha(abas, async ({ p, carregar }) => {
+    const aba = p.abas['BASE VISTORIA INICIAL'], coluna = () => aba.slice(1).map((l) => [l[0], l[1]]);
+    const r = await carregar();
+    // corrige o diferente e o em branco (com dois nomes, vale o que o painel mostra); sem nome ou fora do painel, fica como está
+    const certo = [['2026-1', 'LUCAS BRITO DE MORAIS'], ['2026-3', 'ANA'], ['2026-2', 'RAFAEL COUTO'], ['2026-4', 'MARCOS'], ['2026-5', 'BIA'], ['2026-9', 'FORA DO PAINEL']];
+    assert.deepEqual(coluna(), certo);
+    assert.deepEqual(r.vistorias.map((v) => [v.protocolo, v.pessoa]), certo, 'o gráfico de vistorias já sai com o nome certo');
+    const gravou = p.escritas.filter((e) => e.endsWith('values:batchUpdate')).length;
+    assert.equal(gravou, 1);
+    await carregar();
+    assert.equal(p.escritas.filter((e) => e.endsWith('values:batchUpdate')).length, gravou, 'sem diferença, não grava de novo');
+    // leitura incompleta (integrador gravando a aba REGULADORES): não mexe
+    aba[1][1] = 'OUTRO'; p.abas.REGULADORES = [];
+    await carregar();
+    assert.equal(aba[1][1], 'OUTRO');
+  });
+});
 
 test('regularizado por: nome fora da lista é recusado e nada é gravado no processo', () => comPlanilha(base(), async ({ p, enviar }) => {
   for (const nome of ['FULANO', '=1+1']) {

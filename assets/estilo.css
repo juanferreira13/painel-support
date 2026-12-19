@@ -464,7 +464,8 @@ footer.rodape b { color: #fff; font-weight: 600; }
 .cel-escolha:hover, .cel-escolha:focus-visible { outline: 2px solid var(--verde); outline-offset: 1px; border-color: var(--verde-600); }
 .cel-escolha.salvo { border-color: var(--bom); box-shadow: 0 0 0 2px rgba(12, 163, 12, .2); }
 dialog.janela.estreita { width: min(480px, 94vw); }
-.estreita .campo select { width: 100%; }
+.estreita .campo select, .estreita .campo input { width: 100%; }
+.estreita .campo + .campo { margin-top: 12px; }
 .estreita .janela-acoes { margin-top: 14px; }
 .janela-msg { margin: 10px 0 0; min-height: 18px; font-size: 13px; color: var(--tinta-2); }
 .janela-msg.erro { color: var(--critico); }

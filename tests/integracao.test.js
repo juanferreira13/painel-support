@@ -64,7 +64,7 @@ test('cabeçalhos duplicados usam o primeiro valor preenchido', () => {
   assert.equal(get(['', 'Rafael'], 'REGULADOR ANALISTA'), 'Rafael');
 });
 
-test('vistoria sem responsável usa regulador inequívoco do processo e preserva atribuições explícitas', async () => {
+test('vistoria usa o regulador do painel; sem nome no painel, fica o da planilha', async () => {
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const saJson = { client_email: 'teste@example.invalid', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
   const abas = {
@@ -72,7 +72,7 @@ test('vistoria sem responsável usa regulador inequívoco do processo e preserva
     REGULADORES: [['PROTOCOLO SIGA', 'REGULADOR SGA'], ['1', 'Lucas'], ['2', 'João'], ['2', 'Maria'], ['3', 'Lucas']],
     'BASE VISTORIA INICIAL': [['NUMERO', 'REGULADOR ANALISTA', 'DATA DA ANALISE'],
       ['1', '', '23/11/2026'], ['2', '', '23/11/2026'], ['3', 'Responsável explícito', '23/11/2026'],
-      ['4', '', '23/11/2026'], ['5', '', '23/11/2026']],
+      ['4', '', '23/11/2026'], ['5', 'Só na planilha', '23/11/2026']],
   };
   const original = globalThis.fetch;
   globalThis.fetch = async (url) => String(url).includes('oauth2.googleapis.com') ? { json: async () => ({ access_token: 'teste' }) } :
@@ -80,7 +80,7 @@ test('vistoria sem responsável usa regulador inequívoco do processo e preserva
   try {
     const r = await carregarTudo({ saJson, sheetSinistro: 'gerencial', sheetReguladores: 'reguladores' });
     assert.deepEqual(r.vistorias.map(v => [v.protocolo, v.pessoa]), [
-      ['1', 'Lucas'], ['2', ''], ['3', 'Responsável explícito'], ['4', 'Nome SIGA'], ['5', ''],
+      ['1', 'Lucas'], ['2', 'Maria'], ['3', 'Lucas'], ['4', ''], ['5', 'Só na planilha'],
     ]);
     assert.equal(r.processos.find(p => p.protocoloSiga === '1').responsavelVistoria, 'Lucas');
   } finally { globalThis.fetch = original; }

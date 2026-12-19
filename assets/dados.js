@@ -134,7 +134,7 @@
       participacao: chance(0.5) ? inteiro(0, 30) * 100 : 0,
       // colunas manuais (preenchidas pela equipe) — algumas já vêm preenchidas na demo
       analista: "", situacao: "", proxima: "", prazo: "", obs: "",
-      regularizadoPor: "", dataRegulagem: "", mesReferencia: "", statusRegulacao: "",
+      regularizadoPor: "", dataRegularizacao: "", dataRegulagem: "", mesReferencia: "", statusRegulacao: "",
       consultorTecnico: "",
     };
     return p;
@@ -240,7 +240,7 @@
   const lembrar = (chave, valor) => recentes.set(chave, { valor, ate: Date.now() + 40_000 });
   function aplicarRecentes(live, listasAntes) {
     for (const [k, r] of recentes) if (r.ate < Date.now()) recentes.delete(k);
-    if (recentes.size) for (const p of live.processos) for (const campo of ["dataRegulagem", "regularizadoPor"]) {
+    if (recentes.size) for (const p of live.processos) for (const campo of ["dataRegulagem", "regularizadoPor", "dataRegularizacao"]) {
       const r = recentes.get(p.protocoloSiga + "|" + campo); if (r) p[campo] = r.valor;
     }
     const lista = recentes.get("lista");
@@ -258,7 +258,7 @@
         if (!j || j.configurado === false || !Array.isArray(j.processos)) throw new Error("sem dados ao vivo");
         const listasAntes = LIVE ? LIVE.listas : null;
         LIVE = { processos: j.processos, listas: Object.assign({}, LISTAS_DEMO, j.listas || {}), gerado: j.gerado || GS.GERADO,
-                 analises: j.analises || [], analisesOrc: j.analisesOrc || [], vistorias: j.vistorias || [], statusExtra: Array.isArray(j.statusExtra) ? j.statusExtra : [] };
+                 analises: j.analises || [], analisesOrc: j.analisesOrc || [], vistorias: j.vistorias || [], regularizacoes: j.regularizacoes || [], statusExtra: Array.isArray(j.statusExtra) ? j.statusExtra : [] };
         aplicarRecentes(LIVE, listasAntes);
         GS.PAPEL = j.papel || null;
         GS.PERMITIDOS = Array.isArray(j.permitidos) && j.permitidos.length ? j.permitidos : null;
@@ -325,7 +325,7 @@
         if (hist && hist.length) { processos.push(...hist); statusExtra = []; historico = true; }
       }
       return { chave, processos, statusExtra, historico, baseSga, gerado: GS.GERADO, fonte: GS.FONTE, listas: GS.DB.listas,
-               analises: live ? live.analises : [], analisesOrc: live ? live.analisesOrc : [], vistorias: live ? live.vistorias : [] };
+               analises: live ? live.analises : [], analisesOrc: live ? live.analisesOrc : [], vistorias: live ? live.vistorias : [], regularizacoes: live ? live.regularizacoes : [] };
     },
     // Grava o preenchimento. Ao vivo: POST /api/salvar (grava a Data da Vistoria
     // Inicial no Sheets). Demo: só o overlay local. Sempre reflete no overlay.

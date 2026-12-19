@@ -130,7 +130,7 @@ function diasEntreIso(aIso, bIso) {
 const hojeIso = () => new Date().toISOString().slice(0, 10);
 // dia de hoje no Brasil: "Dias em aberto" é contado em dias do calendário de São Paulo (como o relatório do SIGA),
 // sem virar o dia às 21h, quando o UTC já está no dia seguinte
-const hojeSaoPaulo = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+export const hojeSaoPaulo = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 
 /* índice de cabeçalho: nome normalizado -> coluna. getter por lista de nomes (primeiro que casar). */
 export function indexador(cabecalho) {
@@ -672,19 +672,21 @@ export async function carregarTudo(cfg) {
     } }
   const analistaDe = (p) => baseAnalista.get(norm(p.protocoloSiga)) || "";
 
-  // BASE VISTORIA INICIAL (NUMERO = PROTOCOLO SIGA -> DATA DA ANALISE): data da vistoria inicial
-  // e REGULARIZADO POR (coluna D): quem resolveu a pendência na regulação
-  const baseVistoria = new Map(), baseVistoriaPessoa = new Map(), baseRegularizado = new Map(), vistorias = [];
+  // BASE VISTORIA INICIAL (NUMERO = PROTOCOLO SIGA): data da vistoria inicial, regulador, e quem regularizou a
+  // pendência na regulação e quando
+  const baseVistoria = new Map(), baseVistoriaPessoa = new Map(), baseRegularizado = new Map(), baseDataRegularizacao = new Map(), vistorias = [], regularizacoes = [];
   { const getV = indexador(baseVis[0] || []);
     for (const linha of baseVis.slice(1)) {
-      const num = norm(getV(linha, "NUMERO", "PROTOCOLO SIGA", "PROTOCOLO"));
-      const dt = paraIso(getV(linha, "DATA DA ANALISE", "DATA DA REGULAGEM", "DATA"));
-      if (num && dt) baseVistoria.set(num, dt);
-      const pessoa = trim(getV(linha, "REGULADOR ANALISTA", "REGULADOR", "RESPONSAVEL"));
-      if (num && pessoa) baseVistoriaPessoa.set(num, pessoa);
-      const regularizou = trim(getV(linha, "REGULARIZADO POR"));
-      if (num && regularizou) baseRegularizado.set(num, regularizou);
-      if (num && dt) vistorias.push({ protocolo: num, pessoa, data: dt });
+      const num = norm(getV(linha, ...COLS_VISTORIA.numero));
+      if (!num) continue;
+      const dt = paraIso(getV(linha, ...COLS_VISTORIA.data)), pessoa = trim(getV(linha, ...COLS_VISTORIA.pessoa));
+      const regularizou = trim(getV(linha, ...COLS_VISTORIA.regularizado)), dtReg = paraIso(getV(linha, ...COLS_VISTORIA.dataRegularizacao));
+      if (dt) baseVistoria.set(num, dt);
+      if (pessoa) baseVistoriaPessoa.set(num, pessoa);
+      if (regularizou) baseRegularizado.set(num, regularizou);
+      if (dtReg) baseDataRegularizacao.set(num, dtReg);
+      if (dt) vistorias.push({ protocolo: num, pessoa, data: dt });
+      if (dtReg && regularizou) regularizacoes.push({ protocolo: num, pessoa: regularizou, data: dtReg });
     } }
   const vistoriaDe = (p) => baseVistoria.get(norm(p.protocoloSiga)) || "";
 
@@ -698,29 +700,6 @@ export async function carregarTudo(cfg) {
     if (p.protocoloSiga && t) orcSgaColT.set(norm(p.protocoloSiga), t);
     return p;
   }).filter((p) => p.protocoloSiga);
-
-  // Quando a data foi lançada sem responsável, usa o regulador do processo.
-  // Só preenche se houver um único nome inequívoco; não substitui o nome
-  // informado na base de vistoria nem grava o valor presumido na planilha.
-  const candidatosReg = new Map(), candidatosSiga = new Map();
-  function incluirCandidato(mapa, protocolo, nome) {
-    const k = norm(protocolo), pessoa = nomeValido(nome);
-    if (!k || !pessoa) return;
-    const nomes = mapa.get(k) || new Map();
-    nomes.set(norm(pessoa), pessoa); mapa.set(k, nomes);
-  }
-  for (const linha of reg.slice(1)) {
-    incluirCandidato(candidatosReg, getReg(linha, 'PROTOCOLO SIGA', 'NUMERO'), getReg(linha, 'REGULADOR SGA'));
-  }
-  for (const p of gerais) incluirCandidato(candidatosSiga, p.protocoloSiga, p.regulador);
-  for (const vistoria of vistorias) {
-    if (vistoria.pessoa) continue;
-    const nomes = candidatosReg.get(vistoria.protocolo) || candidatosSiga.get(vistoria.protocolo);
-    if (nomes && nomes.size === 1) {
-      vistoria.pessoa = nomes.values().next().value;
-      if (!baseVistoriaPessoa.has(vistoria.protocolo)) baseVistoriaPessoa.set(vistoria.protocolo, vistoria.pessoa);
-    }
-  }
 
   // protocolo SIGA -> processo da aba SIGA: traz "Regulador"/AM (= orçamentista),
   // Tarefa (etapa), datas e dias em atraso — campos que a aba REGULADORES pode não ter
@@ -740,7 +719,6 @@ export async function carregarTudo(cfg) {
     if (p._vistoriaAnalistas) {
       p.responsavel = limpo(orcSgaColT.get(norm(p.protocoloSiga)) || '') || limpo(p.regulador);
       p.dataRegulagem = vistoriaDe(p);
-      p.responsavelVistoria = baseVistoriaPessoa.get(norm(p.protocoloSiga)) || '';
     }
     // regulador analista pela BASE (NUMERO -> analista): preenche sempre (resolve coluna duplicada/vazia)
     if (!p.reguladorAnalista) p.reguladorAnalista = analistaDe(p);
@@ -767,7 +745,6 @@ export async function carregarTudo(cfg) {
         if (!trim(p.diasUteisAutorizado)) p.diasUteisAutorizado = base.diasUteisAutorizado;
       }
       if (!p.dataRegulagem) p.dataRegulagem = vistoriaDe(p);
-      p.responsavelVistoria = baseVistoriaPessoa.get(norm(p.protocoloSiga)) || '';
     }
   }
   // Reúne dados de cada item SGA pela chave composta, sem misturar associado e terceiro.
@@ -1079,6 +1056,25 @@ export async function carregarTudo(cfg) {
   for (const p of processos) {
     if (!p.dataRegulagem) p.dataRegulagem = vistoriaDe(p);
     p.regularizadoPor = baseRegularizado.get(norm(p.protocoloSiga)) || "";
+    p.dataRegularizacao = baseDataRegularizacao.get(norm(p.protocoloSiga)) || "";
+  }
+  // A coluna REGULADOR ANALISTA da base acompanha o "Reg. orçamentista" do painel: se estiver diferente ou em branco,
+  // vale o painel e a planilha é corrigida. Sem nome no painel (ou com mais de um), a planilha fica como está.
+  const orcamentistaDe = new Map();
+  for (const grupo of [processos.filter((p) => p.setor === "REGULADORES" || p._vistoriaAnalistas), processos, historicoSga]) {
+    const nomes = new Map();
+    for (const p of grupo) {
+      const k = norm(p.protocoloSiga), nome = nomeValido(p.responsavel);
+      if (!k || !nome || orcamentistaDe.has(k)) continue;
+      if (!nomes.has(k)) nomes.set(k, new Map());
+      nomes.get(k).set(norm(nome), nome);
+    }
+    for (const [k, n] of nomes) orcamentistaDe.set(k, n.size === 1 ? [...n.values()][0] : "");
+  }
+  for (const v of vistorias) v.pessoa = orcamentistaDe.get(v.protocolo) || v.pessoa;
+  for (const p of processos) { const k = norm(p.protocoloSiga); if (baseVistoria.has(k) || baseVistoriaPessoa.has(k)) p.responsavelVistoria = orcamentistaDe.get(k) || baseVistoriaPessoa.get(k) || ""; }
+  if (reg.length > 1 && sga.length > 1) {   // leitura incompleta (integrador gravando?): não mexe
+    await corrigirReguladores(cfg, baseVis, orcamentistaDe).catch((e) => console.error("BASE VISTORIA INICIAL, coluna do regulador:", e && e.message));
   }
   const listas = {
     analistas: distintos(processos, "analista", (p) => ehAnalista(p) && !p._analistasSGA),
@@ -1105,7 +1101,7 @@ export async function carregarTudo(cfg) {
     ? { iso: dataRegistro.toISOString(), br: dataRegistro.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) }
     : { iso: '', br: 'Não informado' };
   return { processos, listas, gerado, ultimoRegistro: ultimoRegistro(sga, integracao),
-    analises: analisesSga.length ? analisesSga : analises, analisesOrc, vistorias, baseProcessos, statusExtra, historicoSga };
+    analises: analisesSga.length ? analisesSga : analises, analisesOrc, vistorias, regularizacoes, baseProcessos, statusExtra, historicoSga };
 }
 
 /** Histórico do Sinistro em colunas: { campos, linhas, padrao } (cada linha = valores na ordem de campos).
@@ -1120,46 +1116,70 @@ export function historicoEmColunas(itens) {
   return { campos: CAMPOS_HISTORICO, padrao, linhas: (itens || []).map((p) => CAMPOS_HISTORICO.map((c) => (p[c] == null ? "" : p[c]))) };
 }
 
-/* ----------------------------------------------------------- gravação (Fase 2): Data da Vistoria Inicial */
-// writes = [{ protocolo (SIGA), dataIso, responsavel, regularizadoPor }]. Grava na aba BASE VISTORIA INICIAL do gerencial
-// (colunas DATA DA ANALISE, REGULADOR ANALISTA e REGULARIZADO POR), casando por NUMERO = PROTOCOLO SIGA. Atualiza a linha ou cria uma nova.
+/* ----------------------------------------------------------- gravação na BASE VISTORIA INICIAL */
+const ABA_VISTORIA = "BASE VISTORIA INICIAL";
+const COLS_VISTORIA = {   // títulos aceitos em cada coluna (o primeiro é o usado quando a coluna precisa ser criada)
+  numero: ["NUMERO", "PROTOCOLO SIGA", "PROTOCOLO"],
+  pessoa: ["REGULADOR ANALISTA", "REGULADOR", "RESPONSAVEL"],
+  data: ["DATA DA ANALISE", "DATA DA REGULAGEM", "DATA"],
+  regularizado: ["REGULARIZADO POR"],
+  dataRegularizacao: ["DATA DA REGULARIZAÇÃO", "DATA DA REGULARIZACAO"],
+};
+const celulaVistoria = (col, linha) => `'${ABA_VISTORIA}'!${colLetra(col)}${linha}`;
+const ESCOPO_ESCRITA = "https://www.googleapis.com/auth/spreadsheets";
+
+/** Grava `nomes` (protocolo -> regulador) na coluna REGULADOR ANALISTA, só nas linhas diferentes. Relê a aba logo antes
+ *  de gravar, porque alguém pode ter reordenado as linhas desde a primeira leitura. */
+async function corrigirReguladores({ saJson, sheetSinistro }, lida, nomes) {
+  const diferentes = (tabela) => {
+    const header = tabela[0] || [], colNum = acharCol(header, COLS_VISTORIA.numero), col = acharCol(header, COLS_VISTORIA.pessoa);
+    if (colNum < 0 || col < 0) return [];
+    return tabela.flatMap((l, i) => { const nome = i && l ? nomes.get(norm(l[colNum])) : ""; return nome && norm(l[col]) !== norm(nome) ? [{ range: celulaVistoria(col, i + 1), values: [[nome]] }] : []; });
+  };
+  if (!diferentes(lida).length) return;
+  const token = await obterToken(saJson, ESCOPO_ESCRITA);
+  const data = diferentes(await lerAba(token, sheetSinistro, ABA_VISTORIA));
+  if (!data.length) return;
+  const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetSinistro}/values:batchUpdate`, {
+    method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify({ valueInputOption: "RAW", data }),
+  });
+  const j = await r.json(); if (j.error) throw new Error(j.error.message);
+}
+
+// writes = [{ protocolo (SIGA), dataIso, responsavel, regularizadoPor, dataRegularizacao }]: só os campos que vierem são
+// gravados, casando por NUMERO = PROTOCOLO SIGA. Atualiza a linha ou cria uma nova.
 export async function salvarVistoria(cfg, writes, opts = {}) {
   const { saJson, sheetSinistro } = cfg;
-  const ABA = "BASE VISTORIA INICIAL";
   if (!Array.isArray(writes) || !writes.length) return { ok: true, atualizados: 0, criados: 0 };
   // dry-run usa escopo de leitura (não grava); real usa escopo de escrita
-  const token = await obterToken(saJson, opts.dryRun ? undefined : "https://www.googleapis.com/auth/spreadsheets");
-  const tabela = await lerAba(token, sheetSinistro, ABA);
+  const token = await obterToken(saJson, opts.dryRun ? undefined : ESCOPO_ESCRITA);
+  const tabela = await lerAba(token, sheetSinistro, ABA_VISTORIA);
   const header = tabela[0] && tabela[0].length ? tabela[0] : ["NUMERO", "REGULADOR ANALISTA", "DATA DA ANALISE"];
-  const colNum = acharCol(header, ["NUMERO", "PROTOCOLO SIGA", "PROTOCOLO"]);
-  const colData = acharCol(header, ["DATA DA ANALISE", "DATA DA REGULAGEM", "DATA"]);
-  const colResponsavel = acharCol(header, ["REGULADOR ANALISTA", "REGULADOR", "RESPONSAVEL"]);
+  const colNum = acharCol(header, COLS_VISTORIA.numero), colData = acharCol(header, COLS_VISTORIA.data), colResponsavel = acharCol(header, COLS_VISTORIA.pessoa);
   if (colNum < 0 || colData < 0 || colResponsavel < 0) throw new Error('A base de vistoria não tem as colunas de número, data e responsável esperadas.');
   const linhaDe = new Map();
   for (let i = 1; i < tabela.length; i++) { const n = norm((tabela[i] || [])[colNum]); if (n && !linhaDe.has(n)) linhaDe.set(n, i + 1); }
-  const q = (aba) => "'" + aba.replace(/'/g, "''") + "'";
   const dataColLetra = colLetra(colData);
 
   const updates = [], novos = [];
-  // REGULARIZADO POR: na primeira gravação, o título entra na primeira coluna livre da aba
-  let colRegularizado = acharCol(header, ["REGULARIZADO POR"]);
-  if (colRegularizado < 0 && writes.some((w) => w.regularizadoPor != null)) {
-    colRegularizado = Math.max(header.length, ...tabela.map((l) => (l || []).length));
-    updates.push({ range: `${q(ABA)}!${colLetra(colRegularizado)}1`, values: [["REGULARIZADO POR"]] });
-  }
+  // colunas da regularização: na primeira gravação, o título entra na primeira coluna livre da aba
+  let largura = Math.max(header.length, ...tabela.map((l) => (l || []).length));
+  const colunaOuNova = (titulos, campo) => {
+    let c = acharCol(header, titulos);
+    if (c < 0 && writes.some((w) => w[campo] != null)) { c = largura++; updates.push({ range: celulaVistoria(c, 1), values: [[titulos[0]]] }); }
+    return c;
+  };
+  const colRegularizado = colunaOuNova(COLS_VISTORIA.regularizado, "regularizadoPor"), colDataReg = colunaOuNova(COLS_VISTORIA.dataRegularizacao, "dataRegularizacao");
   for (const w of writes) {
     const prot = trim(w.protocolo); if (!prot) continue;
-    const br = w.dataIso == null ? null : isoParaBr(w.dataIso);
+    const valores = [[colData, w.dataIso, isoParaBr], [colResponsavel, w.responsavel, trim], [colRegularizado, w.regularizadoPor, trim], [colDataReg, w.dataRegularizacao, isoParaBr]]
+      .filter(([, v]) => v != null).map(([c, v, formato]) => [c, formato(v)]);
     const row = linhaDe.get(norm(prot));
-    if (row) {
-      if (br != null) updates.push({ range: `${q(ABA)}!${dataColLetra}${row}`, values: [[br]] });
-      if (w.responsavel != null) updates.push({ range: `${q(ABA)}!${colLetra(colResponsavel)}${row}`, values: [[trim(w.responsavel)]] });
-      if (w.regularizadoPor != null) updates.push({ range: `${q(ABA)}!${colLetra(colRegularizado)}${row}`, values: [[trim(w.regularizadoPor)]] });
-    } else {
-      const nova = new Array(Math.max(header.length, colRegularizado + 1)).fill(""); nova[colNum] = prot;
-      if (br != null) nova[colData] = br;
-      if (w.responsavel != null) nova[colResponsavel] = trim(w.responsavel);
-      if (w.regularizadoPor != null) nova[colRegularizado] = trim(w.regularizadoPor);
+    if (row) for (const [c, v] of valores) updates.push({ range: celulaVistoria(c, row), values: [[v]] });
+    else {
+      const nova = new Array(largura).fill(""); nova[colNum] = prot;
+      for (const [c, v] of valores) nova[c] = v;
       novos.push(nova);
     }
   }
@@ -1175,7 +1195,7 @@ export async function salvarVistoria(cfg, writes, opts = {}) {
     const j = await r.json(); if (j.error) throw new Error("gravação (update): " + j.error.message);
   }
   if (novos.length) {
-    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetSinistro}/values/${encodeURIComponent(ABA)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, {
+    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetSinistro}/values/${encodeURIComponent(ABA_VISTORIA)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, {
       method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
       body: JSON.stringify({ values: novos }),
     });

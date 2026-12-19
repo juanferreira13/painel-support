@@ -60,7 +60,7 @@ export default async function handler(req, res) {
     if (!cache.dados || agora - cache.t > TTL) {
       cache = { t: agora, dados: await carregarTudo({ saJson, sheetSinistro, sheetReguladores, sheetConsultores }), erro: null };
     }
-    const { processos, listas, gerado, ultimoRegistro, analises, analisesOrc, vistorias, statusExtra, historicoSga } = cache.dados;
+    const { processos, listas, gerado, ultimoRegistro, analises, analisesOrc, vistorias, regularizacoes, statusExtra, historicoSga } = cache.dados;
     if (new URL(req.url || "/", "http://x").searchParams.get("historico")) {
       // histórico completo do SGA: para qualquer papel com acesso a algum setor (mesma base em todas as telas)
       return json(res, 200, { gerado, historico: permitidos.length ? historicoEmColunas(historicoSga) : null });
@@ -76,7 +76,7 @@ export default async function handler(req, res) {
     const veReguladores = permitidos.includes('reguladores');
     return json(res, 200, { chave: permitidos[0], papel, permitidos, processos: saida, gerado, ultimoRegistro, listas, fonte: FONTE,
       statusExtra: saidaExtra,
-      analises: veReguladores ? analises : [], analisesOrc: veReguladores ? analisesOrc : [], vistorias: veReguladores ? vistorias : [] });
+      analises: veReguladores ? analises : [], analisesOrc: veReguladores ? analisesOrc : [], vistorias: veReguladores ? vistorias : [], regularizacoes: veReguladores ? regularizacoes : [] });
   } catch (e) {
     cache = { t: 0, dados: null, erro: String(e && e.message || e) };
     return json(res, 502, { erro: "Falha ao ler o Google Sheets: " + (e && e.message || e) });

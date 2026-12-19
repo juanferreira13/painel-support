@@ -164,8 +164,9 @@
         { rot: "Cidade", key: "cidade", classe: "fixo" },
         { rot: "Oficina", key: "oficina" },
         { rot: "Vistoria inicial", key: "dataRegulagem", classe: "fixo", tipo: "data", editavel: true },
-        // só aparece com esta tarefa no filtro; dois cliques abrem a janela para escolher o nome (aba BASE VISTORIA INICIAL, coluna D)
+        // só aparecem com esta tarefa no filtro; dois cliques no nome abrem a janela para preencher os dois (aba BASE VISTORIA INICIAL, colunas D e E)
         { rot: "Regularizado por", key: "regularizadoPor", classe: "fixo", editavel: "lista", soComTarefa: "Verificar Pendência na Regulação" },
+        { rot: "Data regularização", key: "dataRegularizacao", classe: "fixo", tipo: "data", soComTarefa: "Verificar Pendência na Regulação" },
         { rot: "DATA AUTORIZADO", key: "dataAutorizado", classe: "fixo", tipo: "data" },
         { rot: "Dias atraso SIGA", key: "diasAtrasoSiga", classe: "num" },
         { rot: "Dias úteis autoriz.", key: "diasUteisAutorizado", classe: "num" },
@@ -270,7 +271,7 @@
     if (id === "dataDe" || id === "dataAte") {
       if (!cfg.dataCampo) return { de: Object.values(DATAS), obs: "Usa a data escolhida em “Data por”." };
       const fonte = { de: [{ ...DATAS[cfg.dataCampo], quando: "" }] };
-      if (cfg.chave === "reguladores") fonte.obs = "Nos cards de análises o período usa a data da análise (aba SGA, coluna L) e, no de vistorias, a data da vistoria (aba BASE VISTORIA INICIAL, coluna C). Com uma célula deles marcada, a lista mostra os processos dela.";
+      if (cfg.chave === "reguladores") fonte.obs = "Nos cards de análises o período usa a data da análise (aba SGA, coluna L); no de vistorias, a data da vistoria (aba BASE VISTORIA INICIAL, coluna C); e, no de regularizações, a data da regularização (mesma aba, coluna E). Com uma célula deles marcada, a lista mostra os processos dela.";
       return fonte;
     }
     if (id === "tarefa" && cfg.etapa) return { ...FONTES.tarefa, obs: FONTES.tarefa.obs + " “" + cfg.etapa.rotulo + "” reúne vistoria inicial, comunicar autorização e analisar carro reserva. “Verificar Pendência na Regulação” inclui também “Verificar Pendencia”." };
