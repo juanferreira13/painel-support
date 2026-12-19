@@ -144,7 +144,8 @@ export async function carregarComissao({ saJson, sheetSinistro, sheetVistorias }
     }
     if (aba) abasVistoria[mes] = { aba: aba.aba, semPessoa: placas(semPessoa), semData: placas(aba.semData), foraDoMes: placas(aba.foraDoMes) };
     comissao[mes] = ehAnalista ? calcularAnalistas(mes, porMes.get(mes) || vazio, vistorias, admissoes) : calcularReguladores(vistorias);
-    // quem teve evento nos 3 meses que terminam neste (ou só vistoria neste): é de quem se precisa da data de admissão
+    // quem teve evento nos 3 meses que terminam neste (ou só vistoria neste). A tela atual não usa mais; fica para quem
+    // ainda está com a versão anterior aberta, que depende deste campo
     if (ehAnalista) equipe[mes] = [...new Set([...recentes, ...vistorias.keys()])].sort(porNome).map((nome) => ({ nome, eventos: tres.map((m) => (porMes.get(m) || vazio).get(nome) || 0),
       admissao: admissoes.get(nome) || "", completa: admissoes.get(nome) ? completaEm(admissoes.get(nome)) : "" }));
   }

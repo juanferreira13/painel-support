@@ -175,21 +175,22 @@
       return Object.assign(c, { exp, sub: p });
     };
     const cTabela = comExportar("", `Comissão por ${campoPessoa.toLowerCase()}`, ehAnalista
-      ? `Cada evento e cada vistoria valem ${R$(v$.evento)}. Os eventos de quem ainda não completou 3 meses são divididos igualmente entre os analistas com direito que tiveram evento no mês. Clique em um analista para filtrar.`
+      ? `Cada evento e cada vistoria valem ${R$(v$.evento)}. Os eventos de quem ainda não completou 3 meses são divididos igualmente entre os analistas com direito que tiveram evento no mês. Clique em um analista para filtrar${edita ? " e na data de admissão para informar, editar ou apagar" : ""}.`
       : `Cada vistoria vale ${R$(v$.vistoriaReguladores)}. As quantidades vêm da planilha de vistorias. Clique em um regulador para filtrar.`);
     const tabelaCx = el("div", { class: "rolagem" });
     cTabela.corpo.append(tabelaCx);
-    const cBarras = H.cartao(ehAnalista ? "quatro par-comissao" : "", "Total da comissão", `Em reais, por ${campoPessoa.toLowerCase()}. Clique para filtrar.`);
-    grade.append(cTabela.c, cBarras.c);
+    grade.append(cTabela.c);
     const cVistMes = H.cartao("", `Vistorias por mês e ${campoPessoa.toLowerCase()}`, `Quantidades da planilha de vistorias, pela data realizada. Clique em um número ou em um total para ver aquele mês ou aquele ${campoPessoa.toLowerCase()}.`);
     const cListaVist = comExportar("", "Vistorias do mês", "");
-    let cAdmissao, cMatriz, cLista;
+    let cMatriz, cLista, cBarras;
     if (ehAnalista) {
-      cAdmissao = H.cartao("oito par-comissao", "Data de admissão dos analistas", "Quem teve evento nos 3 meses que terminam no mês escolhido, ou vistoria no mês. " + (edita ? "Clique na data para informar, editar ou apagar. Ela fica guardada e não se perde quando a base é atualizada." : "A data é preenchida pela coordenação."));
       cMatriz = H.cartao("", "Eventos por analista e status SGA", "Eventos do mês pela data do comunicado. Arquivado, cancelado e excluir não entram; os marcados como CONSIDERAR entram. Clique em um número ou em um total para ver os eventos.");
       cLista = comExportar("", "Eventos do mês", "");
-      grade.append(cAdmissao.c, quadroComAbas([["evento", "Por evento", [cMatriz, cLista]], ["vistoria", "Por vistoria", [cVistMes, cListaVist]]]));
-    } else grade.append(cVistMes.c, cListaVist.c);
+      grade.append(quadroComAbas([["evento", "Por evento", [cMatriz, cLista]], ["vistoria", "Por vistoria", [cVistMes, cListaVist]]]));
+    } else {
+      cBarras = H.cartao("", "Total da comissão", "Em reais, por regulador. Clique para filtrar.");
+      grade.append(cBarras.c, cVistMes.c, cListaVist.c);
+    }
 
     const filtraPessoa = (nome) => { H.alterna(estado.pessoa, nome); mudou(); };
     const daPessoa = (nome) => !estado.pessoa.length || estado.pessoa.includes(nome);
@@ -219,7 +220,6 @@
       b.title = admissao ? "Clique para editar a data de admissão" : "Clique para informar a data de admissão";
       b.setAttribute("aria-label", `Data de admissão de ${nome}: ${dataBr(admissao) || "em branco"}. Editar`);
     }
-    const direitoEm = (p) => (!p.admissao ? "pendente" : p.completa.slice(0, 7) <= estado.mes ? "sim" : "nao");
     let linhasTela = [], desenhoTabela = "", celulas = new Map();
 
     const linhasComissao = (doStatus) => dados.comissao[estado.mes].linhas.filter((l) => daPessoa(l.nome) && (!doStatus || doStatus.has(l.nome)));
@@ -265,35 +265,6 @@
       cabecalho: COLUNAS.map((c) => c[0]), linhas: linhasExportar(R$),
     }));
 
-    /* ------------------------------------------------ datas de admissão */
-    let desenhoAdmissao = "", linhasAdm = new Map();
-    function desenharAdmissao(doStatus) {
-      const equipe = dados.equipe[estado.mes].filter((p) => daPessoa(p.nome) && (!doStatus || doStatus.has(p.nome)));
-      const desenho = estado.mes + "|" + equipe.map((p) => p.nome).join("|");
-      if (desenho !== desenhoAdmissao) {
-        desenhoAdmissao = desenho; linhasAdm = new Map();
-        if (!equipe.length) { cAdmissao.corpo.replaceChildren(el("div", { class: "vazio" }, "Nenhum analista com os filtros atuais.")); return; }
-        const t = el("table", { class: "dados admissao" }), cab = el("tr"), corpo = el("tbody"), i = dados.meses.indexOf(estado.mes);
-        const mesesAntes = [2, 1, 0].map((n) => { const [a, m] = estado.mes.split("-").map(Number), k = a * 12 + m - 1 - n; return `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, "0")}`; });
-        for (const rot of ["Analista", "Data de admissão", "Direito em " + mesRotulo(estado.mes), ...mesesAntes.map((m) => "Eventos " + mesRotulo(m))]) cab.append(el("th", { scope: "col" }, rot));
-        t.appendChild(el("thead")).append(cab);
-        for (const p of equipe) {
-          const tr = el("tr", { tabindex: "0", role: "button", "aria-label": `${p.nome}. Filtrar` }), tdData = el("td"), direito = el("td");
-          tr.append(el("td", null, p.nome), tdData, direito, ...p.eventos.map((n) => el("td", n ? null : { class: "zero" }, nf.format(n))));
-          aoAtivar(tr, () => filtraPessoa(p.nome));
-          corpo.append(tr); linhasAdm.set(p.nome, { tr, tdData, direito });
-        }
-        t.append(corpo);
-        const rol = el("div", { class: "rolagem" }); rol.append(t); cAdmissao.corpo.replaceChildren(rol);
-      }
-      for (const p of equipe) {
-        const l = linhasAdm.get(p.nome);
-        l.tr.classList.toggle("ativa", ativa(p.nome));
-        celulaAdmissao(l.tdData, p.nome, p.admissao);
-        l.direito.replaceChildren(seloDireito(direitoEm(p), p.completa));
-      }
-    }
-
     /* ------------------------------------------------ matriz de vistorias por mês: o clique escolhe o mês e a pessoa */
     let antesDoClique = null;
     const cliqueMatriz = {
@@ -338,7 +309,7 @@
       // opções de cada filtro: o que existe no mês com o outro filtro aplicado
       const opcoes = (nomes) => [["", "Todos"], ...[...new Set(nomes)].sort((a, b) => a.localeCompare(b, "pt-BR")).map((n) => [n, n])];
       estado._multi.pessoa.recompor(opcoes(ehAnalista
-        ? doMes.filter((e) => !estado.fsga.length || estado.fsga.includes(e.statusSga)).map((e) => e.analista).concat(estado.fsga.length ? [] : mes.linhas.map((l) => l.nome), estado.fsga.length ? [] : dados.equipe[estado.mes].map((p) => p.nome))
+        ? doMes.filter((e) => !estado.fsga.length || estado.fsga.includes(e.statusSga)).map((e) => e.analista).concat(estado.fsga.length ? [] : mes.linhas.map((l) => l.nome))
         : dados.meses.flatMap((m) => dados.comissao[m].linhas.map((l) => l.nome))));
       if (ehAnalista) estado._multi.fsga.recompor(opcoes(doMes.filter((e) => daPessoa(e.analista)).map((e) => e.statusSga)));
 
@@ -369,9 +340,8 @@
       resumo.replaceChildren(...ind.map((i) => (Array.isArray(i) ? H.indicadorFixo(...i) : i)));
       if (focado) { const b = resumo.querySelector(`[data-status="${focado}"]`); if (b) b.focus({ preventScroll: true }); }
       desenharTabela(linhas);
-      G.barras(cBarras.corpo, linhas.filter((l) => l.total > 0).sort((a, b) => b.total - a.total).map((l) => ({ chave: l.nome, nome: l.nome, valor: l.total, texto: R$(l.total), ativa: ativa(l.nome) })), soma(linhas, "total"), filtraPessoa, true);
-      if (ehAnalista) {
-        desenharAdmissao(doStatus);
+      if (!ehAnalista) G.barras(cBarras.corpo, linhas.filter((l) => l.total > 0).sort((a, b) => b.total - a.total).map((l) => ({ chave: l.nome, nome: l.nome, valor: l.total, texto: R$(l.total), ativa: ativa(l.nome) })), soma(linhas, "total"), filtraPessoa, true);
+      else {
         G.matriz(comRolagem(cMatriz), eventos, (e) => e.analista, (e) => e.statusSga, celula.clicar, "Analista", "Status SGA", celula.ativa,
           { unidade: "eventos", colunasFixas: A_CONSIDERAR.map(([status]) => status).filter((s) => !estado.fsga.length || estado.fsga.includes(s)) });
         cLista.sub.textContent = `${plural(eventos.length, "evento", "eventos")} em ${tituloMes()}. Ordene clicando nos títulos das colunas.`;
@@ -401,7 +371,7 @@
       if (document.hidden || digitando()) return;
       let j; try { j = await pedir(); } catch (_) { return; }   // falha temporária: fica o que já está na tela
       if (!area.isConnected || digitando()) return;
-      receber(j); desenhoTabela = desenhoAdmissao = "";
+      receber(j); desenhoTabela = "";
       if (!dados.meses.includes(estado.mes)) estado.mes = dados.meses[0];
       sincMes(); atualizar();
     }

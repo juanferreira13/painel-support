@@ -284,7 +284,6 @@ table.dados td.zero { color: var(--eixo); }
 /* comissão */
 table.dados tfoot th, table.dados tfoot td { font: 600 13px var(--fonte); color: var(--tinta); text-transform: none; letter-spacing: 0; border-top: 2px solid var(--verde); border-bottom: 0; }
 table.comissao td:last-child { font-weight: 600; color: var(--tinta); }
-table.admissao th, table.admissao td { padding-left: 6px; padding-right: 6px; }
 .selo-direito { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--linha); color: var(--tinta-2); }
 .selo-direito.sim { background: #dff0e0; color: #1c5a26; }
 .selo-direito.pendente { background: #fdeccd; color: #7a4a00; }
@@ -292,7 +291,6 @@ table.admissao th, table.admissao td { padding-left: 6px; padding-right: 6px; }
 .cel-escolha.editar-admissao.vazia { color: var(--tinta); border-color: var(--aviso); }
 .titulo-comissao { flex: 1 1 300px; min-width: 0; }
 @media (max-width: 1399px) {
-  .cartao.par-comissao { grid-column: span 12; }
   /* cabe a coluna do total sem rolar para o lado */
   table.comissao th, table.comissao td { padding-left: 6px; padding-right: 6px; }
   table.comissao .selo-direito { white-space: normal; max-width: 130px; border-radius: 10px; text-align: center; }

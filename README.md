@@ -51,7 +51,7 @@ os dois; os analistas veem só **Comissão Analistas** e os reguladores só **Co
   quadros da própria planilha; sem analista (ou regulador) ela não entra e aparece num aviso. O primeiro nome vira o nome
   completo quando só uma pessoa da base tem aquele nome.
 
-A coordenação informa, edita ou apaga a data de admissão clicando nela (tabela da comissão ou quadro das admissões).
+A coordenação informa, edita ou apaga a data de admissão clicando nela, na tabela da comissão.
 O que ela digita fica na aba **COMISSÃO ADMISSÃO** da planilha gerencial, criada na primeira gravação. O integrador não
 mexe nela, então a atualização da base não apaga nada. O cálculo é refeito a cada abertura: se um status mudar no SGA, o mês antigo muda junto.
 
