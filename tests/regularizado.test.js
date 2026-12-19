@@ -104,6 +104,16 @@ test('lista: acrescenta, edita e exclui sobre o que está na planilha', () => co
   assert.equal((await enviar({ lista: { adicionar: [' '] } })).statusCode, 400);
 }));
 
+test('data da vistoria com o ano pela metade é recusada e a planilha não muda', () => comPlanilha(base(), async ({ p, enviar }) => {
+  for (const valor of ['0002-12-15', '0020-12-15', '0202-12-15', '2002-12-15', '2026-13-01', '15/12/2026']) {
+    const r = await enviar({ registros: [{ protocolo: '2026-1', campo: 'dataRegulagem', valor }] });
+    assert.equal(r.statusCode, 400, valor);
+  }
+  assert.equal(p.abas['BASE VISTORIA INICIAL'][1][2], '18/11/2026');
+  assert.equal((await enviar({ registros: [{ protocolo: '2026-1', campo: 'dataRegulagem', valor: '2026-12-15' }] })).statusCode, 200);
+  assert.equal(p.abas['BASE VISTORIA INICIAL'][1][2], '15/12/2026');
+}));
+
 test('quem não tem acesso aos reguladores não grava', () => comPlanilha(base(), async ({ p, enviar }) => {
   assert.equal((await enviar(reg('2026-1', 'LUCAS BRITO'), 'ana')).statusCode, 403);
   assert.equal((await enviar({ lista: { excluir: ['LUCAS BRITO'] } }, 'ana')).statusCode, 403);

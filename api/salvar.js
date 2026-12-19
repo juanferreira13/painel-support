@@ -61,7 +61,8 @@ export default async function handler(req, res) {
       const item = porProt.get(prot) || { protocolo: prot };
       if (r.campo === 'dataRegulagem') {
         const valor = String(r.valor || '').trim();
-        if (valor && (!/^\d{4}-\d{2}-\d{2}$/.test(valor) || Number.isNaN(Date.parse(valor)))) return json(res, 400, { erro: 'Data de vistoria inválida.' });
+        // ano de 2020 a 2099: "0002" é o ano pela metade, e o SIGA não tem processo antes de 2020
+        if (valor && (!/^20[2-9]\d-\d{2}-\d{2}$/.test(valor) || Number.isNaN(Date.parse(valor)))) return json(res, 400, { erro: 'Data de vistoria inválida. Confira o ano.' });
         item.dataIso = valor;
       } else if (r.campo === 'regularizadoPor') item.regularizadoPor = String(r.valor || '').trim().toUpperCase().replace(/\s+/g, ' ');   // conferido com a lista abaixo
       else item.responsavel = String(r.valor || '').trim().slice(0, 150);

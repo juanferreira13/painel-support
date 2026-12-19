@@ -363,6 +363,49 @@
   }
 
   /* lista de processos: tabela ordenável e paginada */
+  /* Data editável na lista. Para o navegador, "15/12/0002" já é uma data válida (o ano ainda sendo digitado). Por isso o
+     campo não trava nem grava a cada mudança: grava a data completa ao sair do campo, com Enter ou depois de uma pausa,
+     e nunca com o calendário aberto (ele muda o valor a cada troca de mês ou ano). */
+  function campoDataLista(p, col, aoEditar) {
+    const MIN = "2020-01-01", MAX = "2099-12-31", PAUSA = 1500;   // o SIGA não tem processo antes de 2020
+    const inp = el("input", { type: "date", class: "edit-cel", min: MIN, max: MAX, "aria-label": `${col.rot}. Protocolo ${p.protocoloSiga}` });
+    inp.value = p[col.key] || "";
+    let confirmado = inp.value, pedido = inp.value, espera = null, fila = Promise.resolve();   // confirmado = o que está na planilha
+    const marcar = (classe, aviso) => {
+      inp.classList.remove("salvo", "erro");
+      if (classe) inp.classList.add(classe);
+      inp.title = aviso || "";
+    };
+    const calendarioAberto = () => { try { return inp.matches(":open"); } catch (_) { return false; } };   // navegador antigo não tem :open
+    const aguardar = () => { clearTimeout(espera); espera = setTimeout(() => (calendarioAberto() ? aguardar() : gravar(false)), PAUSA); };
+    function gravar(saindo) {
+      clearTimeout(espera);
+      const v = inp.value;
+      const pelaMetade = inp.validity.badInput;
+      if (!pelaMetade && (v === pedido || (!v && !saindo))) return;   // nada mudou, ou apagou para digitar de novo
+      if (pelaMetade || (v && (v < MIN || v > MAX))) {   // ano ainda sendo digitado ou fora do possível: nunca grava
+        if (saindo) marcar("erro", "Data incompleta ou com o ano errado. Não foi salva.");
+        return;
+      }
+      pedido = v;
+      fila = fila.then(async () => {
+        if (pedido !== v) return;   // já foi trocada por outra data antes de gravar
+        let ok = true;
+        try { ok = aoEditar ? await aoEditar(p, col.key, v) : true; } catch (_) { ok = false; }
+        if (ok) confirmado = v;
+        else if (pedido === v) pedido = confirmado;
+        if (inp.value !== v) return;   // a pessoa continuou digitando
+        if (!ok) { marcar("erro", GS.DB.erroAoSalvar || "Não foi possível salvar. Tente de novo."); return; }
+        marcar("salvo");
+        setTimeout(() => inp.classList.remove("salvo"), 2200);
+      });
+    }
+    inp.addEventListener("input", () => { marcar(""); aguardar(); });
+    inp.addEventListener("blur", () => gravar(true));
+    inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !calendarioAberto()) gravar(true); });
+    return inp;
+  }
+
   function listaProcessos(corpo, processos, cfg, estado, aoEditar) {
     const COLS = colunasVisiveis(cfg, estado);
     estado.lista = estado.lista || { ordem: cfg.ordemPadrao || "diasAberto", desc: !cfg.ordemCrescente, pagina: 0, porPagina: 20 };
@@ -445,15 +488,7 @@
             b.addEventListener("dblclick", abrir);
             td.append(b);
           } else if (col.editavel && col.editavel !== "lista" && p.protocoloSiga && !p._historico) {   // registro só do SGA não tem onde gravar
-            const inp = el("input", { type: col.tipo === "data" ? "date" : "text", class: "edit-cel", value: p[col.key] == null ? "" : p[col.key] });
-            inp.addEventListener("change", async () => {
-              inp.classList.remove("salvo", "erro"); inp.disabled = true;
-              let ok = true;
-              try { ok = aoEditar ? await aoEditar(p, col.key, inp.value) : true; } catch (_) { ok = false; }
-              inp.disabled = false; inp.classList.add(ok ? "salvo" : "erro");
-              setTimeout(() => inp.classList.remove("salvo", "erro"), 2200);
-            });
-            td.append(inp);
+            td.append(campoDataLista(p, col, aoEditar));
           } else {
             const val = valorColuna(p, col, cfg);
             if (["oficina", "oficinaSga"].includes(col.key) && cfg.chave === "consultores" && oficinaDivergente(p) && val)
@@ -1207,16 +1242,16 @@
     const botoesVidros = [];   // botões "Só vidros" (marca/modelo) — sincronizados com estado.soVidros
 
     // edição inline (ex.: Data da Vistoria Inicial no dashboard dos reguladores) -> grava no Sheets
-    let salvando = false;
+    let salvando = 0;   // gravações em andamento
     async function aoEditarCelula(p, campo, valor) {
       const anterior = p[campo]; p[campo] = valor;
-      salvando = true;
+      salvando++;
       try {
         const res = await GS.DB.salvarValores([{ protocolo: p.protocoloSiga, campo, valor }]);
         if (res && res.ok === false) p[campo] = anterior;
         GS.DB.erroAoSalvar = (res && res.ok === false && res.erro) || "";
         return !(res && res.ok === false);
-      } finally { salvando = false; }
+      } finally { salvando--; }
     }
 
     mount.replaceChildren();
