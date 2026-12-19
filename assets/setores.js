@@ -265,7 +265,7 @@
     if (id === "dataDe" || id === "dataAte") {
       if (!cfg.dataCampo) return { de: Object.values(DATAS), obs: "Usa a data escolhida em “Data por”." };
       const fonte = { de: [{ ...DATAS[cfg.dataCampo], quando: "" }] };
-      if (cfg.chave === "reguladores") fonte.obs = "Nos cards de análises o período usa a data da análise (aba SGA, coluna L) e, no de vistorias, a data da vistoria (aba BASE VISTORIA INICIAL, coluna C).";
+      if (cfg.chave === "reguladores") fonte.obs = "Nos cards de análises o período usa a data da análise (aba SGA, coluna L) e, no de vistorias, a data da vistoria (aba BASE VISTORIA INICIAL, coluna C). Com uma célula deles marcada, a lista mostra os processos dela.";
       return fonte;
     }
     if (id === "tarefa" && cfg.etapa) return { ...FONTES.tarefa, obs: FONTES.tarefa.obs + " “" + cfg.etapa.rotulo + "” reúne vistoria inicial, comunicar autorização e analisar carro reserva." };
