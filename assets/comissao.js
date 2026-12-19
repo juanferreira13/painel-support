@@ -135,7 +135,7 @@
     document.addEventListener("mousedown", fecharFora);
 
     /* ------------------------------------------------ cards */
-    const avisos = el("div", { class: "avisos-comissao" }), resumo = el("div", { class: "indicadores" }), grade = el("div", { class: "grade" });
+    const avisos = el("div", { class: "avisos-comissao" }), resumo = el("div", { class: "indicadores" + (ehAnalista ? " uma-linha" : "") }), grade = el("div", { class: "grade" });
     const area = el("div", { class: "conteudo-sec" }), w = el("div", { class: "largura" });
     w.append(avisos, resumo, grade); area.append(w);
     mount.replaceChildren(H.abertura(cfg, cfg.tituloDash, cfg.ledeDash), sec, area);
@@ -338,6 +338,10 @@
       avisos.replaceChildren(...notas);
       const focado = resumo.contains(document.activeElement) ? document.activeElement.dataset.status : "";
       resumo.replaceChildren(...ind.map((i) => (Array.isArray(i) ? H.indicadorFixo(...i) : i)));
+      // uma linha só (analistas): o estilo calcula a letra pelos valores mais compridos (em reais e contagens), para nunca passar da borda
+      const valores = [...resumo.querySelectorAll(".valor")].map((v) => v.textContent), maior = (reais) => Math.max(1, ...valores.filter((t) => t.startsWith("R$") === reais).map((t) => t.length));
+      resumo.style.setProperty("--letras-reais", maior(true));
+      resumo.style.setProperty("--letras-contagem", maior(false));
       if (focado) { const b = resumo.querySelector(`[data-status="${focado}"]`); if (b) b.focus({ preventScroll: true }); }
       desenharTabela(linhas);
       if (!ehAnalista) G.barras(cBarras.corpo, linhas.filter((l) => l.total > 0).sort((a, b) => b.total - a.total).map((l) => ({ chave: l.nome, nome: l.nome, valor: l.total, texto: R$(l.total), ativa: ativa(l.nome) })), soma(linhas, "total"), filtraPessoa, true);
