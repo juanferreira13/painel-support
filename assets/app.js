@@ -947,8 +947,12 @@
     return p.tarefa || "";
   }
 
+  // identificação da análise na aba SGA (chaveProcesso do servidor): protocolo SGA | tipo | nome
+  const chaveSga = (p) => [p.protocoloSga, p.cobertura, p.nome].map((v) => norm(v).toUpperCase().replace(/\s+/g, " ")).join("|");
+
   function aplicarFiltros(processos, cfg, dados, estado) {
-    const termo = GS.semAcento(estado.busca || "");
+    // placa digitada com hífen ou espaço (ABC-1234, ABC 1D23) vale igual à digitada junta
+    const termo = GS.semAcento(estado.busca || "").replace(/^([A-Z]{3})[- ](\d[A-Z0-9]{0,3})$/, "$1$2");
     const dcampo = cfg.dataCampo || estado.dataCampo || "abertura";   // qual data o De/Até usa
     const analiseProtocolos = estado.analiseFiltro ? new Set((dados.analises || [])
       .filter((r) => r.data.slice(0, 7) === estado.analiseFiltro.mes && r.pessoa === estado.analiseFiltro.pessoa &&
@@ -957,7 +961,7 @@
     // Com a base do SGA (Sinistro e quem vê o Sinistro) nada fica de fora sem filtro.
     const excluiExclusivos = cfg.modelo !== "geral" && !(dados && dados.baseSga) && !estado._comExclusivos;
     return processos.filter((p) => {
-      if (analiseProtocolos && !analiseProtocolos.has(norm(p.protocoloSiga))) return false;
+      if (analiseProtocolos && !analiseProtocolos.has(chaveSga(p)) && !analiseProtocolos.has(norm(p.protocoloSiga))) return false;
       // Status exclusivos do SGA (EXCLUIR/ONLINE/NOTIFICADO): sem a base do SGA ficam fora por padrão e entram
       // quando o card "Status exclusivos do SGA" é clicado (estado.fexcl) ou quando escolhidos no Status SGA.
       if (estado.fexcl) { if (statusExclusivoDe(p) !== estado.fexcl) return false; }
@@ -1008,7 +1012,9 @@
       }
       if (estado.soAtrasados && !estaAtrasado(p, dados)) return false;
       if (termo) {
-        const alvo = GS.semAcento([p.protocoloSiga, p.protocoloSga, p.nome, p.nomeTerceiro, p.placaSiga, (p.placaSiga || "").replace("-", "")].join(" "));
+        // placa do SIGA e do SGA (processo encerrado só tem a do SGA), como está na planilha e sem separador
+        const placas = [p.placaSiga, p.placaSga].map((v) => v || "");
+        const alvo = GS.semAcento([p.protocoloSiga, p.protocoloSga, p.nome, p.nomeTerceiro, ...placas, ...placas.map((v) => v.replace(/[^A-Za-z0-9]/g, ""))].join(" "));
         if (!alvo.includes(termo)) return false;
       }
       // Oficina (consultores): casa pelo nome fantasia resolvido (cadastro OFICINAS via CNPJ,
@@ -1387,7 +1393,7 @@
             const limpar = el('button', { class: 'botao claro', type: 'button' }, 'Limpar seleção');
             limpar.addEventListener('click', () => { estado.analiseFiltro = null; atualizar(); });
             const tabela = el('table', { class: 'dados' });
-            const cab = el('tr'); for (const c of ['Protocolo SIGA', 'Data da análise', 'Regulador analista']) cab.append(el('th', { scope: 'col' }, c));
+            const cab = el('tr'); for (const c of ['Protocolo', 'Data da análise', 'Regulador analista']) cab.append(el('th', { scope: 'col' }, c));
             tabela.appendChild(el('thead')).append(cab);
             const corpo = tabela.appendChild(el('tbody'));
             for (const r of registros) { const tr = el('tr'); tr.append(el('td', null, r.protocolo), el('td', null, dataBr(r.data)), el('td', null, r.pessoa)); corpo.append(tr); }

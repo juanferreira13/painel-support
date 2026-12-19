@@ -252,8 +252,7 @@
       obs: "O cadastro é achado pelo CNPJ da oficina (aba SGA, coluna W)." },
     reguladorAnalista: { de: [fonteDe("REGULADORES", "REGULADORES v2")("REGULADOR ANALISTA ou ID EXTERNO", "AP, AX ou AU", "Processos do setor Reguladores"),
       fonteDe("BASE REGULADOR ANALISTA")("REGULADOR ANALISTA", "B", "Se estiver em branco"), SGA("ID EXTERNO", "AD", "Demais processos")] },
-    busca: { de: [INTEGRACAO("Numero", "A", "Protocolo SIGA"), SGA("PROTOCOLO", "A", "Protocolo SGA"), SGA("NOME ASSOCIADO ou NOME TERCEIRO", "D ou H", "Nome e terceiro"), INTEGRACAO("Placa", "K", "Placa")],
-      obs: "A placa só é encontrada nos processos abertos no SIGA, negados ou na fila de entrada." },
+    busca: { de: [INTEGRACAO("Numero", "A", "Protocolo SIGA"), SGA("PROTOCOLO", "A", "Protocolo SGA"), SGA("NOME ASSOCIADO ou NOME TERCEIRO", "D ou H", "Nome e terceiro"), INTEGRACAO("Placa", "K", "Placa no SIGA"), SGA("PLACA ou PLACA TERCEIRO", "E ou I", "Placa no SGA")] },
   };
   const FONTES_PESSOA = {
     analistas: { de: [SGA("ANALISTA RESPONSAVEL", "J")] },
