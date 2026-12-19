@@ -674,7 +674,9 @@
     const cab = el("tr"); for (const c of ["Protocolo", rotData, rotPessoa]) cab.append(el("th", { scope: "col" }, c));
     tabela.appendChild(el("thead")).append(cab);
     const corpo = tabela.appendChild(el("tbody"));
-    for (const r of registros) { const tr = el("tr"); tr.append(el("td", null, r.protocolo), el("td", null, dataBr(r.data)), el("td", null, r.pessoa || "Não informado")); corpo.append(tr); }
+    const LIM = 300, mostra = registros.length > LIM ? [...registros].sort((a, b) => b.data.localeCompare(a.data)).slice(0, LIM) : registros;
+    if (mostra !== registros) container.append(el("p", { class: "sub" }, `Aqui aparecem os ${LIM} mais recentes; a lista de processos traz todos.`));
+    for (const r of mostra) { const tr = el("tr"); tr.append(el("td", null, r.protocolo), el("td", null, dataBr(r.data)), el("td", null, r.pessoa || "Não informado")); corpo.append(tr); }
     const rolagem = el("div", { class: "rolagem" }); rolagem.append(tabela);
     container.append(rolagem);
   }
@@ -694,6 +696,7 @@
       if (c && c.arr && c.arr.length) out.push(`${c.rotulo}: ${c.arr.map((v) => c.rotDe(v)).join(", ")}`);
     }
     if (estado.dataDe || estado.dataAte) out.push(`Período: ${estado.dataDe ? dataBr(estado.dataDe) : "início"} a ${estado.dataAte ? dataBr(estado.dataAte) : "hoje"}`);
+    if (estado.recorte) out.push(estado.recorte === "comTarefa" ? "Só com tarefa no SIGA" : "Sem finalizados e negados");
     for (const k of selecoesAtivas(estado)) out.push(`${SELECOES[k].rotulo}: ${rotuloCelula(estado[k])}`);
     if (estado.busca) out.push(`Busca: "${estado.busca}"`);
     return out.concat(extras || []);
@@ -965,7 +968,7 @@
     limpar.addEventListener("click", () => {
       for (const k of CAMPOS_MULTI) if (Array.isArray(estado[k])) estado[k].length = 0;
       Object.assign(estado, { situacao: null, pend: "", statusRegulacao: "", busca: "", dataDe: "", dataAte: "",
-                              soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, oficinaSemConsultor: false, soEtapa: false, soAtrasados: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, regularizacaoFiltro: null, analiseDiaFiltro: null, analiseOrcFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false });
+                              soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, oficinaSemConsultor: false, soEtapa: false, soAtrasados: false, soVidros: false, analiseFiltro: null, fexcl: "", recorte: "", vistoriaFiltro: null, regularizacaoFiltro: null, analiseDiaFiltro: null, analiseOrcFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false });
       for (const id in estado._multi) estado._multi[id].sincroniza();
       for (const k in selects) { const s = selects[k]; if (s.tagName === "INPUT") s.value = ""; }
       aoMudar();
@@ -1011,7 +1014,7 @@
   const chaveSga = (p) => [p.protocoloSga, p.cobertura, p.nome].map((v) => norm(v).toUpperCase().replace(/\s+/g, " ")).join("|");
 
   /* Análises, vistorias e regularizações são registros ligados ao processo pelo protocolo (chave do SGA ou protocolo SIGA). A célula
-     marcada nesses cards filtra o painel todo, e eles seguem os filtros e os cliques dos outros cards. */
+     (ou o total) marcada nesses cards filtra o painel todo, e eles seguem os filtros e os cliques dos outros cards. */
   const SELECOES = {   // campo do estado com a célula marcada -> registros e nome no resumo de filtros (PDF)
     vistoriaFiltro: { lista: "vistorias", rotulo: "Vistorias iniciais" },
     regularizacaoFiltro: { lista: "regularizacoes", rotulo: "Regularizações" },
@@ -1021,8 +1024,9 @@
   };
   const selecoesAtivas = (estado) => Object.keys(SELECOES).filter((k) => estado[k]);
   const pessoaRegistro = (r) => r.pessoa || "Não informado";
-  const naCelula = (r, f) => (f.mes ? r.data.slice(0, 7) === f.mes : r.data === f.data) && pessoaRegistro(r) === f.pessoa;
-  const rotuloCelula = (f) => `${f.mes ? f.mes.slice(5, 7) + "/" + f.mes.slice(0, 4) : dataBr(f.data)} · ${f.pessoa}`;
+  // marcação: { data ou mes, pessoa }; nos totais falta o lado que foi somado
+  const naCelula = (r, f) => (!f.mes || r.data.slice(0, 7) === f.mes) && (!f.data || r.data === f.data) && (!f.pessoa || pessoaRegistro(r) === f.pessoa);
+  const rotuloCelula = (f) => [f.data ? dataBr(f.data) : f.mes ? f.mes.slice(5, 7) + "/" + f.mes.slice(0, 4) : "todos os meses", f.pessoa || "todos"].join(" · ");
   const registroNoPeriodo = (r, estado) => (!estado.dataDe || r.data >= estado.dataDe) && (!estado.dataAte || r.data <= estado.dataAte);
 
   // total de processos sem nenhum filtro (para saber se algum filtro está valendo)
@@ -1071,6 +1075,8 @@
       if (estado.fexcl) { if (statusExclusivoDe(p) !== estado.fexcl) return false; }
       else if (excluiExclusivos && ehStatusExclusivo(p) && !(temFil(estado.fsga) && casa(estado.fsga, p.statusSga))) return false;
       else if (!estado._comExclusivos && ehExcluir(p) && !(temFil(estado.fsga) && casa(estado.fsga, p.statusSga))) return false;
+      if (estado.recorte === "comTarefa" && !norm(p.tarefa)) return false;
+      if (estado.recorte === "emAberto" && (p._concluido || p._negado)) return false;
       if (cfg.modelo === "geral" && temFil(estado.setor) && !casa(estado.setor, p.setor)) return false;
       // filtros de atributo (multivalorados) — valem em qualquer dashboard (gráfico, matriz ou seleção)
       if (temFil(estado.fsiga) && !casa(estado.fsiga, p.statusSiga)) return false;
@@ -1239,7 +1245,7 @@
     // Campos de filtro multivalorados (Onda 3): arrays — [] = sem filtro.
     const estado = { pessoa: [], reguladorAnalista: [], regDim: "orcamentista", situacao: null, pend: "", statusRegulacao: "", busca: "", setor: [], fsiga: [], fsga: (cfg.fsgaPadrao || []).slice(),
                      evento: [], cobertura: [], marca: [], modelo: [], uf: [], cidade: [], cooperativa: [], oficina: [], tarefa: [], competencia: [], motivoNeg: [], dataCampo: "dataComunicado", dataDe: "", dataAte: "",
-                     soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, oficinaSemConsultor: false, soEtapa: false, soVidros: false, analiseFiltro: null, fexcl: "", vistoriaFiltro: null, regularizacaoFiltro: null, analiseDiaFiltro: null, analiseOrcFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false };
+                     soDivergente: false, semParticipacao: false, negadoSemMotivo: false, semOrcamentista: false, semAnalista: false, semAutorizacao: false, oficinaDivergente: false, semDataEntradaOficina: false, semDataInicioReparo: false, semDataEntregaVeiculo: false, oficinaSemConsultor: false, soEtapa: false, soVidros: false, analiseFiltro: null, fexcl: "", recorte: "", vistoriaFiltro: null, regularizacaoFiltro: null, analiseDiaFiltro: null, analiseOrcFiltro: null, _expandir: {}, modeloExpandido: null, _modeloVerTodos: false };
 
     const botoesVidros = [];   // botões "Só vidros" (marca/modelo) — sincronizados com estado.soVidros
 
@@ -1300,19 +1306,19 @@
       if (!oculto("cobertura")) cards.cobertura = cartao("cinco", "Por tipo de evento", "Associado, terceiro ou patrimonial. Clique para filtrar.");
       if (cfg.porTarefa) cards.tarefaG = cartao("cinco", "Por tarefa", "Processos em cada tarefa. Clique para filtrar.");
       else cards.cidade = cartao("cinco", "Por cidade", "Principais cidades dos processos. Clique para filtrar.");
-      if (!oculto("matriz")) cards.matriz = cartao(cfg.matrizLarga ? "" : "sete", "Status no SIGA × status no SGA", "Cruzamento dos status, com todos os cancelados e todos os arquivados agrupados. Em branco no SIGA indica ausência de status na fonte; clique numa célula para filtrar.");
+      if (!oculto("matriz")) cards.matriz = cartao(cfg.matrizLarga ? "" : "sete", "Status no SIGA × status no SGA", "Cruzamento dos status, com todos os cancelados e todos os arquivados agrupados. Em branco no SIGA indica ausência de status na fonte; clique numa célula ou num total para filtrar.");
       if (cfg.matrizTarefaPessoa) cards.tarefaPessoa = cartao("", "Tarefas × " + cfg.rotulo.toLowerCase(),
-        "Processos com tarefa no SIGA: cada linha é uma tarefa e cada coluna um " + singular(cfg).toLowerCase() + ". Clique numa célula para filtrar.");
+        "Processos com tarefa no SIGA: cada linha é uma tarefa e cada coluna um " + singular(cfg).toLowerCase() + ". Clique numa célula ou num total para filtrar.");
       grade.append(...[cards.evento, cards.cobertura, (cfg.porTarefa ? cards.tarefaG : cards.cidade), cards.tarefaPessoa, cards.matriz].filter(Boolean).map((c) => c.c));
       if (cfg.temOficinas) { cards.oficinas = cartao("", "Oficinas por consultor técnico", "Quantidade de oficinas cadastradas por consultor; com filtro, só as que aparecem nos processos filtrados. Clique para filtrar; em “(não preenchido)” abre a lista das oficinas sem consultor, para ver e exportar."); grade.append(cards.oficinas.c); }
     } else if (cfg.modelo === "regulacao") {
       if (!oculto("status")) cards.status = cartao("cinco", "Por status (SGA)", "Distribuição pelo status no SGA. Clique para filtrar.");
       cards.cidade = cartao("cinco", "Por cidade", "Principais cidades dos processos. Clique para filtrar.");
-      cards.vistoriasMes = cartao("sete", "Vistorias iniciais por dia e regulador", "Data informada na base de vistoria inicial. Clique numa célula para filtrar o painel e ver as vistorias.");
-      cards.regularizacoes = cartao("", "Regularizações por dia e regularizador", "Data da regularização e nome preenchidos em “Regularizado por” (base de vistoria inicial). Clique numa célula para filtrar o painel e ver as regularizações.");
-      cards.analisesDia = cartao("cinco", "Análises por dia e regulador", "Data e responsável da base de reguladores analistas. Clique numa célula para filtrar o painel e ver as análises.");
-      cards.analisesOrc = cartao("sete", "Análises por dia e regulador orçamentista", "Data da análise do regulador (SGA, coluna L) e vistoriador (SGA, coluna T). Clique numa célula para filtrar o painel e ver as análises.");
-      cards.analisesMes = cartao("sete", "Análises por mês e regulador", "Clique numa célula para filtrar o painel e ver as análises.");
+      cards.vistoriasMes = cartao("sete", "Vistorias iniciais por dia e regulador", "Data informada na base de vistoria inicial. Clique numa célula ou num total para filtrar o painel e ver as vistorias.");
+      cards.regularizacoes = cartao("", "Regularizações por dia e regularizador", "Data da regularização e nome preenchidos em “Regularizado por” (base de vistoria inicial). Clique numa célula ou num total para filtrar o painel e ver as regularizações.");
+      cards.analisesDia = cartao("cinco", "Análises por dia e regulador", "Data e responsável da base de reguladores analistas. Clique numa célula ou num total para filtrar o painel e ver as análises.");
+      cards.analisesOrc = cartao("sete", "Análises por dia e regulador orçamentista", "Data da análise do regulador (SGA, coluna L) e vistoriador (SGA, coluna T). Clique numa célula ou num total para filtrar o painel e ver as análises.");
+      cards.analisesMes = cartao("sete", "Análises por mês e regulador", "Clique numa célula ou num total para filtrar o painel e ver as análises.");
       function filtroMesDiario(card, campoSel, rotulo) {
         card.mes = GS.isoDia(new Date()).slice(0, 7);
         card.seletorMes = el("select", { "aria-label": rotulo });
@@ -1336,9 +1342,9 @@
       cards.detalheAnalisesOrc = el("div", { class: "detalhe-analises" });
       cards.analisesOrc.c.append(cards.detalheAnalisesOrc);
       if (cfg.etapa) cards.etapa = cartao("cinco", "Etapa · " + cfg.etapa.rotulo.toLowerCase(), "Quantos processos aguardando em cada tarefa da etapa (sem finalizados/negados). Clique numa barra para filtrar.");
-      if (cfg.temMatriz) cards.matriz = cartao("", "Status no SIGA × status no SGA", "Quantos eventos em cada combinação. Clique numa célula para filtrar.");
+      if (cfg.temMatriz) cards.matriz = cartao("", "Status no SIGA × status no SGA", "Quantos eventos em cada combinação. Clique numa célula ou num total para filtrar.");
       grade.append(...[cards.analisesDia, cards.analisesOrc, cards.analisesMes, cards.cidade, cards.vistoriasMes, cards.etapa, cards.regularizacoes, cards.status, cards.matriz].filter(Boolean).map((c) => c.c));
-      cards.tarefaOrc = cartao("", "Tarefa × Regulador orçamentista", "Processos em cada tarefa por orçamentista — sem finalizados/negados. Clique numa célula para filtrar.");
+      cards.tarefaOrc = cartao("", "Tarefa × Regulador orçamentista", "Processos em cada tarefa por orçamentista — sem finalizados/negados. Clique numa célula ou num total para filtrar.");
       grade.append(cards.tarefaOrc.c);
     } else { // geral (sinistro)
       cards.mes = cartao("sete", "Eventos por mês", "Pela competência (coluna AJ do SGA: mês do comunicado). Clique para filtrar.");
@@ -1349,13 +1355,13 @@
       cards.estado = cartao("cinco", "Por estado (UF)", "Distribuição por UF. Clique para filtrar.");
       cards.cidade = cartao("sete", "Por cidade", "Principais cidades. Clique para filtrar.");
       cards.coop = cartao("cinco", "Por cooperativa", "Distribuição por cooperativa. Clique para filtrar.");
-      cards.matriz = cartao("sete", "Status no SIGA × status no SGA", "Quantos eventos em cada combinação (cancelados e arquivados agrupados). Clique em uma célula para filtrar.");
-      cards.motivos = cartao("cinco", "Motivos de negativa", "Classificação dos eventos negados no SIGA ou no SGA.");
+      cards.matriz = cartao("", "Status no SIGA × status no SGA", "Quantos eventos em cada combinação (cancelados e arquivados agrupados). Clique em uma célula ou em um total para filtrar.");
+      cards.motivos = cartao("sete", "Motivos de negativa", "Classificação dos eventos negados no SIGA ou no SGA.");
       // "Só vidros": filtra TODO o painel (lista + gráficos) para eventos de vidros.
       togglVidros(cards.marca.c);
       togglVidros(cards.modelo.c);
       grade.append(cards.mes.c, cards.setor.c, cards.evento.c, cards.marca.c, cards.modelo.c,
-                   cards.estado.c, cards.cidade.c, cards.coop.c, cards.matriz.c, cards.motivos.c);
+                   cards.estado.c, cards.cidade.c, cards.coop.c, cards.motivos.c, cards.matriz.c);
     }
     function togglVidros(card) {
       const t = el("div", { class: "alternar-dim", role: "group", "aria-label": "Filtrar por vidros" });
@@ -1379,31 +1385,44 @@
     }
     if (cfg.modelo === "regulacao") grade.prepend(listaCard.c);
     else grade.append(listaCard.c);
-    // Clique numa célula de matriz: filtra pelos dois lados; clicar de novo nela devolve os filtros de antes.
-    function celulaFiltra(fa, fb, valsA, valsB, grupo) {
-      const g = grupo || ((v) => v);
-      const ativa = (a, b) => [[fa, a], [fb, b]].every(([f, v]) => estado[f].length > 0 && estado[f].every((x) => g(x) === v));
+    // Clique numa matriz: a célula filtra pelos dois lados; o total da linha ou da coluna, só por aquele lado (o outro vem
+    // undefined e fica como está). Clicar de novo no que está marcado devolve os filtros de antes do clique.
+    // `limite(a)`: matriz que não conta todos os processos da tela; o recorte dela vai junto, para a lista bater com o número.
+    const cliquesMatriz = [], igual = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+    function celulaFiltra(fa, fb, { valsA = (v) => [v], valsB = (v) => [v], grupo = (v) => v, limite } = {}) {
+      const so = (f, v) => v === undefined || (estado[f].length > 0 && estado[f].every((x) => grupo(x) === v));
+      const ativa = (a, b) => so(fa, a) && so(fb, b) && (!limite || !limite(a) || estado.recorte === limite(a));
+      const foto = () => ({ [fa]: estado[fa].slice(), [fb]: estado[fb].slice(), recorte: estado.recorte });
       const clicar = (a, b) => {
-        const id = [fa, a, fb, b].join("|"), antes = estado._celulaAntes;
-        let novos = [valsA ? valsA(a) : [a], valsB ? valsB(b) : [b]];
-        if (ativa(a, b)) novos = antes && antes.id === id ? antes.vals : [[], []];
-        else estado._celulaAntes = { id, vals: [estado[fa].slice(), estado[fb].slice()] };
-        porArr(estado[fa], ...novos[0]); porArr(estado[fb], ...novos[1]);
+        const antes = foto(), vale = (f, v, vals) => (v === undefined ? antes[f] : vals(v));
+        let novo = { [fa]: vale(fa, a, valsA), [fb]: vale(fb, b, valsB), recorte: limite ? limite(a) : antes.recorte };
+        if (ativa(a, b)) {
+          const i = cliquesMatriz.findLastIndex((c) => igual(c.depois, antes));
+          novo = i >= 0 ? cliquesMatriz[i].antes : { [fa]: vale(fa, a, () => []), [fb]: vale(fb, b, () => []), recorte: limite ? "" : antes.recorte };
+          if (i >= 0) cliquesMatriz.length = i;
+        } else cliquesMatriz.push({ antes, depois: novo });
+        porArr(estado[fa], ...novo[fa]); porArr(estado[fb], ...novo[fb]); estado.recorte = novo.recorte;
+        if (limite) estado._recorteDe = foto();
         sincFiltros(); atualizar();
       };
       return { ativa, clicar };
     }
     // Matriz SIGA × SGA com cancelados e arquivados agrupados; a célula filtra por todos os status do grupo.
-    function matrizStatusAgrupada(corpo, linhas, rotA, rotB, comCores) {
+    function matrizStatusAgrupada(caixa, linhas, rotA, rotB, comCores) {
       const doGrupo = (campo) => (rot) => { const s = new Set(); for (const p of linhas) if (grupoStatus(p[campo]) === rot) s.add(p[campo]); return s.size ? [...s] : [rot]; };
       const umSo = (v) => (v === "CANCELADOS" ? "CANCELADO" : v === "ARQUIVADOS" ? "ARQUIVADO" : v);
-      const m = celulaFiltra("fsiga", "fsga", doGrupo("statusSiga"), doGrupo("statusSga"), grupoStatus);
-      G.matriz(corpo, linhas, (p) => grupoStatus(p.statusSiga), (p) => grupoStatus(p.statusSga), m.clicar, rotA, rotB, m.ativa, comCores ? (a, b) => classeStatusMatriz(umSo(a), umSo(b)) : null);
+      const m = celulaFiltra("fsiga", "fsga", { valsA: doGrupo("statusSiga"), valsB: doGrupo("statusSga"), grupo: grupoStatus });
+      G.matriz(caixa, linhas, (p) => grupoStatus(p.statusSiga), (p) => grupoStatus(p.statusSga), m.clicar, rotA, rotB, m.ativa, { classeCelula: comCores ? (a, b) => classeStatusMatriz(umSo(a), umSo(b)) : null });
     }
     let pulosDe = null;   // os pulos só mudam quando os dados mudam (não dependem dos filtros)
 
+    // matriz larga rola dentro do próprio card, sem alargar a página
+    const comRolagem = (card) => { const cx = el("div", { class: "rolagem" }); card.corpo.replaceChildren(cx); return cx; };
+
     function atualizar() {
       if (!estado.tarefa.length) estado._semEncerrados = null;
+      // o recorte de uma matriz só vale enquanto os filtros dela são os do clique
+      if (estado.recorte && Object.entries(estado._recorteDe).some(([c, v]) => !igual(v, estado[c]))) estado.recorte = "";
       if (estado._recomporFacetas) estado._recomporFacetas();   // filtros interligados
       const tarefasDiretoria = new Set(["LAUDO DO COMITE", "ANALISAR PARECER DO COMITE"]);
       const acompanharDiretoria = chave === "reguladores" && (Array.isArray(estado.tarefa) ? estado.tarefa : [estado.tarefa]).some((t) => tarefasDiretoria.has(statusNorm(t)));
@@ -1476,14 +1495,12 @@
         if (cards.cobertura) barrasPorCampo(cards.cobertura.corpo, linhas, (p) => p.cobertura || "", null, togFil("cobertura"), estado, "cobertura", 12);
         if (cards.cidade) barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFil("cidade"), estado, "cidade", 12);
         if (cards.matriz) {
-          const caixa = el("div", { class: "rolagem" }); cards.matriz.corpo.replaceChildren(caixa);   // matriz larga rola dentro do card
-          matrizStatusAgrupada(caixa, linhasStatus, "Status SIGA", "Status SGA", true);
+          matrizStatusAgrupada(comRolagem(cards.matriz), linhasStatus, "Status SIGA", "Status SGA", true);
         }
         if (cards.tarefaPessoa) {
           const comTarefa = linhas.filter((p) => norm(p.tarefa));
-          const caixa = el("div", { class: "rolagem" }); cards.tarefaPessoa.corpo.replaceChildren(caixa);
-          const m = celulaFiltra("tarefa", "pessoa");
-          G.matriz(caixa, comTarefa, (p) => p.tarefa, (p) => pessoaDe(p, cfg), m.clicar, "Tarefa", singular(cfg), m.ativa);
+          const m = celulaFiltra("tarefa", "pessoa", { limite: (a) => (a === undefined ? "comTarefa" : "") });
+          G.matriz(comRolagem(cards.tarefaPessoa), comTarefa, (p) => p.tarefa, (p) => pessoaDe(p, cfg), m.clicar, "Tarefa", singular(cfg), m.ativa, { totalGeral: true });
         }
         if (cards.oficinas) {
           // Consultor e oficina valem direto no cadastro; com qualquer outro filtro, ficam as oficinas dos processos filtrados.
@@ -1501,8 +1518,6 @@
           }, estado, "pessoa", 20);
         }
       } else if (cfg.modelo === "regulacao") {
-        // matriz larga rola dentro do próprio card, sem alargar a página
-        const comRolagem = (card) => { const cx = el("div", { class: "rolagem" }); card.corpo.replaceChildren(cx); return cx; };
         if (cards.status) barrasPorCampo(cards.status.corpo, linhasStatus, (p) => p.statusSga || "", null, (k) => { alterna(estado.fsga, k); sincFiltros(); atualizar(); }, estado, "fsga", 12);
         if (cards.cidade) barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, (k) => { alterna(estado.cidade, k); sincFiltros(); atualizar(); }, estado, "cidade", 12);
         if (cards.etapa) {
@@ -1510,8 +1525,12 @@
           barrasPorCampo(cards.etapa.corpo, aguardando, (p) => p.tarefa || "", null, (k) => { estado._semEncerrados = (estado._semEncerrados || []).concat(k); alterna(estado.tarefa, k); sincFiltros(); atualizar(); }, estado, "tarefa", 8);
         }
         if (cards.vistoriasMes) {
-          const marcada = (campo) => (a, b) => { const f = estado[campo]; return !!f && (f.mes || f.data) === a && f.pessoa === b; };
           const marcar = (campo, f) => { estado[campo] = f; atualizar(); };
+          // `selecao(a, b)` = o que a célula ou o total marca; clicar de novo desmarca
+          function matrizRegistros(card, campo, registros, linhaDe, selecao, rotA, rotB) {
+            const ativa = (a, b) => { const f = estado[campo], g = selecao(a, b); return !!f && f.data === g.data && f.mes === g.mes && f.pessoa === g.pessoa; };
+            G.matriz(comRolagem(card), registros, linhaDe, pessoaRegistro, (a, b) => marcar(campo, ativa(a, b) ? null : selecao(a, b)), rotA, rotB, ativa, { totalGeral: true });
+          }
           function detalhe(campo, caixa, registros, unidade, rotData, rotPessoa) {
             const f = estado[campo];
             if (!f) { caixa.replaceChildren(); return; }
@@ -1524,12 +1543,12 @@
             // entre eles, mostra o mais recente (o escolhido volta quando o filtro sai).
             const meses = new Set((restrito ? registros : todos).map((r) => r.data.slice(0, 7)));
             if (!restrito) meses.add(GS.isoDia(new Date()).slice(0, 7)).add(card.mes);
-            const mes = estado[campo] ? estado[campo].data.slice(0, 7) : meses.has(card.mes) || !meses.size ? card.mes : [...meses].sort().pop();
+            const mes = estado[campo] ? estado[campo].mes || estado[campo].data.slice(0, 7) : meses.has(card.mes) || !meses.size ? card.mes : [...meses].sort().pop();
             meses.add(mes);
             card.seletorMes.replaceChildren(...[...meses].sort().reverse().map((m) => el("option", { value: m }, `${m.slice(5, 7)}/${m.slice(0, 4)}`)));
             card.seletorMes.value = mes;
             const doMes = registros.filter((r) => r.data.slice(0, 7) === mes);
-            G.matriz(comRolagem(card), doMes, (r) => r.data, pessoaRegistro, (data, pessoa) => marcar(campo, marcada(campo)(data, pessoa) ? null : { data, pessoa }), 'Data', rotPessoa, marcada(campo));
+            matrizRegistros(card, campo, doMes, (r) => r.data, (data, pessoa) => (data ? { data, pessoa } : { mes, pessoa }), 'Data', rotPessoa);
             detalhe(campo, caixa, doMes, unidade, rotData, rotPessoa);
           }
           registrosPorDia(cards.vistoriasMes, cards.detalheVistorias, "vistoriaFiltro", 'Regulador', 'vistoria(s)', 'Data da vistoria');
@@ -1537,14 +1556,14 @@
           registrosPorDia(cards.analisesDia, cards.detalheAnalisesDia, "analiseDiaFiltro", 'Regulador analista', 'análise(s)', 'Data da análise');
           registrosPorDia(cards.analisesOrc, cards.detalheAnalisesOrc, "analiseOrcFiltro", 'Reg. orçamentista', 'análise(s)', 'Data da análise');
           const porMes = registrosDoCard(dados, cfg, estado, "analiseFiltro").registros;
-          G.matriz(comRolagem(cards.analisesMes), porMes, (r) => r.data.slice(0, 7), pessoaRegistro, (mes, pessoa) => marcar("analiseFiltro", marcada("analiseFiltro")(mes, pessoa) ? null : { mes, pessoa }), 'Mês', 'Regulador analista', marcada("analiseFiltro"));
+          matrizRegistros(cards.analisesMes, "analiseFiltro", porMes, (r) => r.data.slice(0, 7), (mes, pessoa) => ({ mes, pessoa }), 'Mês', 'Regulador analista');
           detalhe("analiseFiltro", cards.detalheAnalises, porMes, 'análise(s)', 'Data da análise', 'Regulador analista');
         }
         if (cards.matriz) { const m = celulaFiltra("fsiga", "fsga"); G.matriz(comRolagem(cards.matriz), linhasStatus, (p) => p.statusSiga, (p) => p.statusSga, m.clicar, null, null, m.ativa); }
         if (cards.tarefaOrc) {
           const base = linhas.filter((p) => !p._concluido && !p._negado);
-          const m = celulaFiltra("tarefa", "pessoa");
-          G.matriz(comRolagem(cards.tarefaOrc), base, (p) => tarefaBI(p, cfg), (p) => pessoaDe(p, cfg), (a, b) => { estado._semEncerrados = [a]; m.clicar(a, b); }, "Tarefa", "Orçamentista", m.ativa);
+          const m = celulaFiltra("tarefa", "pessoa", { limite: () => "emAberto" });
+          G.matriz(comRolagem(cards.tarefaOrc), base, (p) => tarefaBI(p, cfg), (p) => pessoaDe(p, cfg), m.clicar, "Tarefa", "Orçamentista", m.ativa, { totalGeral: true });
         }
       } else { // geral (sinistro)
         const eixo = [...new Set(linhas.map((p) => p.competencia).filter(Boolean))].sort();
@@ -1559,7 +1578,7 @@
         barrasPorCampo(cards.estado.corpo, linhas, (p) => p.uf || "", null, togFiltro("uf"), estado, "uf", 14);
         barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFiltro("cidade"), estado, "cidade", 12);
         barrasPorCampo(cards.coop.corpo, linhas, (p) => p.cooperativa || "", (dados.listas.cooperativas || []).slice(), togFiltro("cooperativa"), estado, "cooperativa");
-        matrizStatusAgrupada(cards.matriz.corpo, linhasStatus);
+        matrizStatusAgrupada(comRolagem(cards.matriz), linhasStatus);
         motivosNegativa(cards.motivos.corpo, linhas, estado, (k) => { alterna(estado.motivoNeg, k); sincFiltros(); atualizar(); });
       }
       listaProcessos(listaCard.corpo, linhasTabela, cfg, estado, aoEditarCelula);

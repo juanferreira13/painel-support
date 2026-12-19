@@ -171,7 +171,9 @@
   }
 
   /* ----------------------------------------------------------- gráfico: matriz de calor (SIGA x SGA) */
-  function matriz(caixa, linhas, getA, getB, aoClicar, rotA, rotB, selecionada, classeCelula) {
+  // aoClicar(a, b) e selecionada(a, b) recebem a célula; nos totais falta o lado que foi somado: (a) = total da linha,
+  // (undefined, b) = total da coluna e () = total geral, que só é clicável com `totalGeral`.
+  function matriz(caixa, linhas, getA, getB, aoClicar, rotA, rotB, selecionada, { classeCelula, totalGeral } = {}) {
     rotA = rotA || "SIGA"; rotB = rotB || "SGA";
     if (!linhas.length) { caixa.replaceChildren(el("div", { class: "vazio" }, "Nenhum evento com os filtros atuais.")); return; }
     const n = new Map(), porA = new Map(), porB = new Map(), geral = new Map();
@@ -193,6 +195,20 @@
     t.appendChild(el("thead")).append(cab);
     const corpo = t.appendChild(el("tbody"));
     const rotuloA = (a) => /^\d{4}-\d{2}-\d{2}$/.test(a) ? dataBr(a) : /^\d{4}-\d{2}$/.test(a) ? a.slice(5, 7) + '/' + a.slice(0, 4) : vazio(a);
+    // só um destaque por vez: com uma célula marcada, os totais dela (que têm o mesmo número) ficam sem destaque
+    const marcada = (a, b) => !!selecionada && selecionada(a, b);
+    const temCelula = linhasM.some((a) => colunas.some((b) => n.has(a + "\u0001" + b) && marcada(a, b)));
+    const temTotal = temCelula || linhasM.some((a) => marcada(a)) || colunas.some((b) => marcada(undefined, b));
+    function total(valor, nome, a, b) {
+      const td = el("td", { class: "total" }, nf.format(valor)), geral = a === undefined && b === undefined;
+      if (!aoClicar || (geral && !totalGeral)) return td;
+      td.classList.add("clicavel"); td.setAttribute("tabindex", "0"); td.setAttribute("role", "button");
+      td.setAttribute("aria-label", `Total, ${nome}: ${valor}. Filtrar`);
+      if (selecionada) td.setAttribute("aria-pressed", String(!(geral ? temTotal : temCelula) && marcada(a, b)));
+      comDica(td, () => [nf.format(valor) + " processos", [nome, pct1(valor, linhas.length) + " do filtrado"]]);
+      aoAtivar(td, () => aoClicar(a, b));
+      return td;
+    }
     for (const a of linhasM) {
       const tr = el("tr"); tr.append(el("th", { scope: "row" }, rotuloA(a)));
       for (const b of colunas) {
@@ -210,12 +226,12 @@
         }
         tr.append(td);
       }
-      tr.append(el("td", { class: "total" }, nf.format(porA.get(a))));
+      tr.append(total(porA.get(a), rotA + " " + rotuloA(a), a));
       corpo.append(tr);
     }
     const pe = el("tr"); pe.append(el("th", { class: "total", scope: "row" }, "Total"));
-    for (const b of colunas) pe.append(el("td", { class: "total" }, nf.format(porB.get(b))));
-    pe.append(el("td", { class: "total" }, nf.format(linhas.length)));
+    for (const b of colunas) pe.append(total(porB.get(b), rotB + " " + vazio(b), undefined, b));
+    pe.append(total(linhas.length, "todas as linhas e colunas"));
     corpo.append(pe);
     caixa.replaceChildren(t);
   }
