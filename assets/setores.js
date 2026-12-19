@@ -232,6 +232,32 @@
     },
   };
 
+  // Dashboards de comissão (desenhados por comissao.js; cálculo em api/_comissao.js)
+  Object.assign(GS.SETORES, {
+    "comissao-analistas": {
+      chave: "comissao-analistas", comissao: "analistas", rotulo: "Comissão Analistas", etiqueta: "Comissão", icone: "dinheiro",
+      tituloDash: "Comissão dos analistas",
+      ledeDash: "Comissão de cada analista por mês: eventos pela data do comunicado, divisão dos eventos de quem ainda não tem direito e vistorias.",
+      ordemPadrao: "dataComunicado",
+      colunas: [
+        { rot: "Protocolo SGA", key: "protocoloSga", classe: "fixo" },
+        { rot: "Nome", key: "nome" },
+        { rot: "Placa", key: "placa", classe: "fixo" },
+        { rot: "Tipo de evento", key: "cobertura", classe: "fixo" },
+        { rot: "Evento", key: "evento", classe: "fixo" },
+        { rot: "Analista", key: "analista" },
+        { rot: "Status SGA", key: "statusSga", classe: "fixo" },
+        { rot: "Data do comunicado", key: "dataComunicado", classe: "fixo", tipo: "data" },
+      ],
+    },
+    "comissao-reguladores": {
+      chave: "comissao-reguladores", comissao: "reguladores", rotulo: "Comissão Reguladores", etiqueta: "Comissão", icone: "dinheiro",
+      tituloDash: "Comissão dos reguladores",
+      ledeDash: "Comissão de cada regulador por mês, pela quantidade de vistorias digitada pela coordenação.",
+      colunas: [],
+    },
+  });
+
   /* De onde vem cada filtro dos dashboards: texto do "?" ao lado do nome do filtro. Cada fonte = planilha, aba,
      campo (título da coluna) e letra da coluna; "quando" separa as fontes do mesmo filtro. Se uma coluna mudar de
      lugar na planilha o painel continua achando pelo título, mas a letra precisa ser corrigida aqui. */
@@ -265,7 +291,20 @@
     reguladores: { de: [SGA("VISTORIADOR", "T")] },
     consultores: { de: [fonteDe("OFICINAS")("Consultor Tecnico", "P", "Oficina com cadastro"), SGA("consultor tecnico", "V", "Oficina sem cadastro")], obs: "O cadastro é achado pelo CNPJ da oficina (aba SGA, coluna W)." },
   };
+  const VISTORIAS = fonteDe("COMISSÃO VISTORIAS"), DIGITADO = "As quantidades são digitadas neste painel pela coordenação.";
+  const FONTES_COMISSAO = {
+    analistas: {
+      mes: { de: [SGA("DATA COMUNICADO EVENTO", "K", "Eventos"), VISTORIAS("MÊS", "A", "Vistorias")], obs: DIGITADO },
+      pessoa: { de: [SGA("ANALISTA RESPONSAVEL", "J")], obs: "A data de admissão fica na aba COMISSÃO ADMISSÃO da mesma planilha." },
+      fsga: { de: [SGA("STATUS SGA", "S")], obs: "Arquivado, cancelado e excluir não entram na comissão. ARQUIVADO CONSIDERAR e CANCELADO CONSIDERAR entram." },
+    },
+    reguladores: {
+      mes: { de: [VISTORIAS("MÊS", "A")], obs: DIGITADO },
+      pessoa: { de: [VISTORIAS("NOME", "C", "Vistorias digitadas"), SGA("VISTORIADOR", "T", "Nomes sugeridos à coordenação")], obs: "As sugestões são os vistoriadores dos últimos 3 meses." },
+    },
+  };
   GS.fonteFiltro = (cfg, id) => {
+    if (cfg.comissao) return FONTES_COMISSAO[cfg.comissao][id];
     if (id === "pessoa") return FONTES_PESSOA[cfg.chave];
     if (id === "dataCampo") return { de: Object.values(DATAS) };
     if (id === "dataDe" || id === "dataAte") {
@@ -280,5 +319,5 @@
 
   GS.ORDEM_SETORES = ["analistas", "reguladores", "consultores"];        // setores com dashboard de equipe
   GS.ORDEM_PREENCHIMENTO = [];                                           // sem aba de preenchimento: a Data da Vistoria Inicial é editada no próprio dashboard dos reguladores
-  GS.DASH_ORDEM = ["sinistro", "analistas", "reguladores", "consultores"];   // ordem dos dashboards
+  GS.DASH_ORDEM = ["sinistro", "analistas", "reguladores", "consultores", "comissao-analistas", "comissao-reguladores"];   // ordem dos dashboards
 })();

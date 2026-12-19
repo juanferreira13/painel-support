@@ -11,14 +11,15 @@
  *
  * Cada papel enxerga só os dashboards do(s) seu(s) setor(es) (menu). Todos os papéis
  * recebem a mesma base de dados (aba SGA inteira), para os números baterem entre telas.
- * "gerencial" (Larissa/coordenação) vê o gerencial e os três setores.
+ * "gerencial" (Larissa/coordenação) vê o gerencial, os três setores e as duas comissões (só ela digita na comissão).
  * ------------------------------------------------------------------------- */
 
-// papel -> chaves de setor permitidas (as mesmas chaves de GRUPOS em dados.js)
+// papel -> dashboards permitidos: as chaves de GRUPOS em dados.js e as duas de comissão (api/comissao.js).
+// A comissão dos analistas não é vista pelos reguladores, nem a dos reguladores pelos analistas.
 export const PERMISSOES = {
-  gerencial: ["sinistro", "analistas", "reguladores", "consultores"],
-  analistas: ["analistas"],
-  reguladores: ["reguladores"],
+  gerencial: ["sinistro", "analistas", "reguladores", "consultores", "comissao-analistas", "comissao-reguladores"],
+  analistas: ["analistas", "comissao-analistas"],
+  reguladores: ["reguladores", "comissao-reguladores"],
   consultores: ["consultores"],
 };
 

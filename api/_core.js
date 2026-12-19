@@ -33,7 +33,7 @@ export async function obterToken(saJson, escopo) {
   return j.access_token;
 }
 
-async function lerAba(token, sheetId, aba) {
+export async function lerAba(token, sheetId, aba) {
   const rng = encodeURIComponent(`${aba}`);
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${rng}?valueRenderOption=FORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`;
   const res = await fetch(url, { headers: { authorization: "Bearer " + token } });

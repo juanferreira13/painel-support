@@ -121,12 +121,12 @@
       barra.style.width = (100 * item.valor / max) + "%";
       if (!item.valor) barra.style.visibility = "hidden";
       trilho.append(barra);
-      linha.append(nome, trilho, el("div", { class: "numero" }, nf.format(item.valor)));
-      comDica(linha, () => [plural(item.valor, item.unidade || "processo", item.unidadeP || "processos"),
+      linha.append(nome, trilho, el("div", { class: "numero" }, item.texto || nf.format(item.valor)));   // texto = valor já formatado (ex.: em reais)
+      comDica(linha, () => [item.texto || plural(item.valor, item.unidade || "processo", item.unidadeP || "processos"),
                             [item.nome, pct1(item.valor, total) + " do total filtrado"]]);
       if (aoClicar && item.chave !== undefined) {
         linha.setAttribute("role", "button");
-        linha.setAttribute("aria-label", `${item.nome}: ${item.valor}. Filtrar a lista`);
+        linha.setAttribute("aria-label", `${item.nome}: ${item.texto || item.valor}. Filtrar a lista`);
         aoAtivar(linha, () => aoClicar(item.chave));
       }
       lista.append(linha);
@@ -173,7 +173,7 @@
   /* ----------------------------------------------------------- gráfico: matriz de calor (SIGA x SGA) */
   // aoClicar(a, b) e selecionada(a, b) recebem a célula; nos totais falta o lado que foi somado: (a) = total da linha,
   // (undefined, b) = total da coluna e () = total geral, que só é clicável com `totalGeral`.
-  function matriz(caixa, linhas, getA, getB, aoClicar, rotA, rotB, selecionada, { classeCelula, totalGeral } = {}) {
+  function matriz(caixa, linhas, getA, getB, aoClicar, rotA, rotB, selecionada, { classeCelula, totalGeral, unidade = "processos" } = {}) {
     rotA = rotA || "SIGA"; rotB = rotB || "SGA";
     if (!linhas.length) { caixa.replaceChildren(el("div", { class: "vazio" }, "Nenhum evento com os filtros atuais.")); return; }
     const n = new Map(), porA = new Map(), porB = new Map(), geral = new Map();
@@ -205,7 +205,7 @@
       td.classList.add("clicavel"); td.setAttribute("tabindex", "0"); td.setAttribute("role", "button");
       td.setAttribute("aria-label", `Total, ${nome}: ${valor}. Filtrar`);
       if (selecionada) td.setAttribute("aria-pressed", String(!(geral ? temTotal : temCelula) && marcada(a, b)));
-      comDica(td, () => [nf.format(valor) + " processos", [nome, pct1(valor, linhas.length) + " do filtrado"]]);
+      comDica(td, () => [nf.format(valor) + " " + unidade, [nome, pct1(valor, linhas.length) + " do filtrado"]]);
       aoAtivar(td, () => aoClicar(a, b));
       return td;
     }
@@ -221,7 +221,7 @@
           td.setAttribute("aria-label", `${rotA} ${rotuloA(a)}, ${rotB} ${vazio(b)}: ${v}. Filtrar`);
           if (selecionada) td.setAttribute("aria-pressed", String(selecionada(a, b)));
           }
-          comDica(td, () => [nf.format(v) + " processos", [rotA + ": " + rotuloA(a), rotB + ": " + vazio(b), pct1(v, linhas.length) + " do filtrado"]]);
+          comDica(td, () => [nf.format(v) + " " + unidade, [rotA + ": " + rotuloA(a), rotB + ": " + vazio(b), pct1(v, linhas.length) + " do filtrado"]]);
           if (aoClicar) aoAtivar(td, () => aoClicar(a, b));
         }
         tr.append(td);

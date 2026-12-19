@@ -30,6 +30,21 @@ Ao lado, o "Último registro em" mostra a data do registro mais recente que entr
 DATA COMUNICADO EVENTO) e **INTEGRAÇÃO** (coluna Cadastro), e só delas (ver `ultimoRegistro` em `api/_core.js`).
 Datas depois de hoje são erro de digitação e ficam de fora. Ao passar o mouse, aparece a data de cada aba.
 
+### Comissão dos analistas e dos reguladores
+
+Dois dashboards à parte (`api/comissao.js`, regras em `api/_comissao.js`, tela em `assets/comissao.js`). A coordenação vê
+os dois; os analistas veem só **Comissão Analistas** e os reguladores só **Comissão Reguladores**, sem poder alterar.
+
+- **Analistas** — cada linha da aba SGA é um evento, contado no mês da DATA COMUNICADO EVENTO para o ANALISTA RESPONSAVEL.
+  Arquivado, cancelado e EXCLUIR ficam fora; `ARQUIVADO CONSIDERAR` e `CANCELADO CONSIDERAR` entram. Cada evento e cada
+  vistoria valem R$ 5,00. Tem direito quem completa 3 meses de casa até o último dia do mês; os eventos de quem ainda não
+  tem são divididos igualmente entre quem tem direito e teve evento no mês. Sem data de admissão, a pessoa fica sem cálculo.
+- **Reguladores** — vistorias digitadas x R$ 30,00. A regra dos 3 meses não se aplica.
+
+O que a coordenação digita fica em duas abas da planilha gerencial, criadas na primeira gravação: **COMISSÃO ADMISSÃO**
+(analista e data de admissão) e **COMISSÃO VISTORIAS** (mês, função, nome e quantidade). O integrador não mexe nelas, então a
+atualização da base não apaga nada. O cálculo é refeito a cada abertura: se um status mudar no SGA, o mês antigo muda junto.
+
 ### Status fechados nos gráficos (cancelado/arquivado)
 
 O painel mostra só o trabalho **em aberto** (tarefa aberta no SIGA + negados/exclusivos). Para conferência com o
@@ -95,6 +110,7 @@ painel-sinistro/
     setores.js            config de cada setor (campos editáveis, colunas da lista)
     app.js                shell + roteador + telas de Início e Dashboards
     formulario.js         telas de Preenchimento (cartões editáveis + salvar)
+    comissao.js           dashboards de comissão (analistas e reguladores)
   vercel.json             cabeçalhos (noindex) — site estático, sem build
   .env.example            variáveis da etapa 2 (conexão com o Sheets)
 ```

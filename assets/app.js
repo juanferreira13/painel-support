@@ -15,6 +15,7 @@
   const temFil = (v) => (Array.isArray(v) ? v.length > 0 : v != null && v !== "");
   const casa = (v, x) => (Array.isArray(v) ? v.includes(x) : v === x);
   const alterna = (arr, k) => { const i = arr.indexOf(k); if (i >= 0) arr.splice(i, 1); else arr.push(k); };
+  const igual = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   const porArr = (arr, ...vals) => { arr.length = 0; for (const v of vals) arr.push(v); };
   const CAMPOS_MULTI = ["pessoa", "reguladorAnalista", "setor", "fsiga", "fsga", "evento", "cobertura", "marca", "modelo", "uf", "cidade", "cooperativa", "oficina", "tarefa", "competencia", "motivoNeg"];
   // Estilo do popover de múltipla seleção (injetado uma vez, pra não mexer no estilo.css).
@@ -368,8 +369,8 @@
      e nunca com o calendário aberto (ele muda o valor a cada troca de mês ou ano). */
   const DATA_MIN = "2020-01-01";   // o SIGA não tem processo antes de 2020
   function campoDataLista(p, col, aoEditar) {
-    const MIN = DATA_MIN, MAX = "2099-12-31", PAUSA = 1500;
-    const inp = el("input", { type: "date", class: "edit-cel", min: MIN, max: MAX, "aria-label": `${col.rot}. Protocolo ${p.protocoloSiga}` });
+    const MIN = col.min || DATA_MIN, MAX = "2099-12-31", PAUSA = 1500;
+    const inp = el("input", { type: "date", class: "edit-cel", min: MIN, max: MAX, "aria-label": `${col.rot}. ${p.rotulo || "Protocolo " + p.protocoloSiga}` });
     inp.value = p[col.key] || "";
     let confirmado = inp.value, pedido = inp.value, espera = null, fila = Promise.resolve();   // confirmado = o que está na planilha
     const marcar = (classe, aviso) => {
@@ -1177,6 +1178,10 @@
       if (GS.ORDEM_PREENCHIMENTO.includes(chave))
         cartoes.push({ rota: "preenchimento/" + chave, icone: "preencher", titulo: "Preenchimento · " + cfg.rotulo, desc: cfg.ledeForm, tags: ["Vistoria inicial", "Salvar", GS.FONTE.live ? "Sheets ao vivo" : "Sheets (em breve)"] });
     }
+    for (const chave of dashVisiveis().filter((c) => GS.SETORES[c].comissao)) {
+      const cfg = GS.SETORES[chave];
+      cartoes.push({ rota: "dashboard/" + chave, icone: cfg.icone, titulo: "Dashboard · " + cfg.rotulo, desc: cfg.ledeDash, tags: ["Por mês", "Comissão", "Exportar"] });
+    }
     cartoes.push({ rota: "oficinas", icone: "oficina", titulo: "Oficinas", desc: "Cadastro das oficinas homologadas — contato, consultor responsável, endereço, segmento e situação.", tags: ["Rede", "Consultor", "Busca"] });
     for (const c of cartoes) {
       const a = el("a", { class: "cartao-nav", href: "#/" + c.rota });
@@ -1225,6 +1230,31 @@
     btn.addEventListener("click", () => { estado.soAtrasados = !estado.soAtrasados; rotBtn(); atualizar(); });
     w.append(esq, btn); faixa.append(w);
     return faixa;
+  }
+
+  // Clique numa matriz: a célula filtra pelos dois lados; o total da linha ou da coluna, só por aquele lado (o outro vem
+  // undefined e fica como está). Clicar de novo no que está marcado devolve os filtros de antes do clique.
+  // `limite(a)`: matriz que não conta todos os processos da tela; o recorte dela vai junto, para a lista bater com o número.
+  function criadorCelula(estado, aoMudar) {
+    const cliquesMatriz = [];
+    return function celulaFiltra(fa, fb, { valsA = (v) => [v], valsB = (v) => [v], grupo = (v) => v, limite } = {}) {
+      const so = (f, v) => v === undefined || (estado[f].length > 0 && estado[f].every((x) => grupo(x) === v));
+      const ativa = (a, b) => so(fa, a) && so(fb, b) && (!limite || !limite(a) || estado.recorte === limite(a));
+      const foto = () => ({ [fa]: estado[fa].slice(), [fb]: estado[fb].slice(), recorte: estado.recorte });
+      const clicar = (a, b) => {
+        const antes = foto(), vale = (f, v, vals) => (v === undefined ? antes[f] : vals(v));
+        let novo = { [fa]: vale(fa, a, valsA), [fb]: vale(fb, b, valsB), recorte: limite ? limite(a) : antes.recorte };
+        if (ativa(a, b)) {
+          const i = cliquesMatriz.findLastIndex((c) => igual(c.depois, antes));
+          novo = i >= 0 ? cliquesMatriz[i].antes : { [fa]: vale(fa, a, () => []), [fb]: vale(fb, b, () => []), recorte: limite ? "" : antes.recorte };
+          if (i >= 0) cliquesMatriz.length = i;
+        } else cliquesMatriz.push({ antes, depois: novo });
+        porArr(estado[fa], ...novo[fa]); porArr(estado[fb], ...novo[fb]); estado.recorte = novo.recorte;
+        if (limite) estado._recorteDe = foto();
+        aoMudar();
+      };
+      return { ativa, clicar };
+    };
   }
 
   /* ===================================================== DASHBOARD */
@@ -1385,28 +1415,7 @@
     }
     if (cfg.modelo === "regulacao") grade.prepend(listaCard.c);
     else grade.append(listaCard.c);
-    // Clique numa matriz: a célula filtra pelos dois lados; o total da linha ou da coluna, só por aquele lado (o outro vem
-    // undefined e fica como está). Clicar de novo no que está marcado devolve os filtros de antes do clique.
-    // `limite(a)`: matriz que não conta todos os processos da tela; o recorte dela vai junto, para a lista bater com o número.
-    const cliquesMatriz = [], igual = (x, y) => JSON.stringify(x) === JSON.stringify(y);
-    function celulaFiltra(fa, fb, { valsA = (v) => [v], valsB = (v) => [v], grupo = (v) => v, limite } = {}) {
-      const so = (f, v) => v === undefined || (estado[f].length > 0 && estado[f].every((x) => grupo(x) === v));
-      const ativa = (a, b) => so(fa, a) && so(fb, b) && (!limite || !limite(a) || estado.recorte === limite(a));
-      const foto = () => ({ [fa]: estado[fa].slice(), [fb]: estado[fb].slice(), recorte: estado.recorte });
-      const clicar = (a, b) => {
-        const antes = foto(), vale = (f, v, vals) => (v === undefined ? antes[f] : vals(v));
-        let novo = { [fa]: vale(fa, a, valsA), [fb]: vale(fb, b, valsB), recorte: limite ? limite(a) : antes.recorte };
-        if (ativa(a, b)) {
-          const i = cliquesMatriz.findLastIndex((c) => igual(c.depois, antes));
-          novo = i >= 0 ? cliquesMatriz[i].antes : { [fa]: vale(fa, a, () => []), [fb]: vale(fb, b, () => []), recorte: limite ? "" : antes.recorte };
-          if (i >= 0) cliquesMatriz.length = i;
-        } else cliquesMatriz.push({ antes, depois: novo });
-        porArr(estado[fa], ...novo[fa]); porArr(estado[fb], ...novo[fb]); estado.recorte = novo.recorte;
-        if (limite) estado._recorteDe = foto();
-        sincFiltros(); atualizar();
-      };
-      return { ativa, clicar };
-    }
+    const celulaFiltra = criadorCelula(estado, () => { sincFiltros(); atualizar(); });
     // Matriz SIGA × SGA com cancelados e arquivados agrupados; a célula filtra por todos os status do grupo.
     function matrizStatusAgrupada(caixa, linhas, rotA, rotB, comCores) {
       const doGrupo = (campo) => (rot) => { const s = new Set(); for (const p of linhas) if (grupoStatus(p[campo]) === rot) s.add(p[campo]); return s.size ? [...s] : [rot]; };
@@ -2262,14 +2271,16 @@
       location.replace(alvo ? "#/dashboard/" + alvo : "#/inicio");
       return;
     }
-    if (sec === "dashboard" && GS.SETORES[chave]) renderDashboard(chave, mount);
+    if (sec === "dashboard" && GS.SETORES[chave] && GS.SETORES[chave].comissao) GS.renderComissao(chave, mount);   // comissao.js
+    else if (sec === "dashboard" && GS.SETORES[chave]) renderDashboard(chave, mount);
     else if (sec === "preenchimento" && GS.ORDEM_PREENCHIMENTO.includes(chave)) renderPreenchimento(chave, mount);
     else if (sec === "preenchimento" && GS.SETORES[chave]) { location.replace("#/dashboard/" + chave); }  // preenchimento desativado p/ este setor
     else renderInicio(mount);
   }
 
-  // expõe para formulario.js reaproveitar helpers
-  GS._helpers = { resumoFiltros, PEND, ORDEM_PEND, selo, pendencia, pessoaDe, abertura, indicadorFixo, cartao, carregando, trilha, construirFiltros, lerFiltros, aplicarFiltros, barrasPorCampo, tabelaPessoas, colsPessoaPend, colsPessoaReg, valorColuna, listaProcessos, indicadores, renderOficinas, modeloVeiculo, modeloPrincipal };
+  // expõe para formulario.js e comissao.js reaproveitarem helpers
+  GS._helpers = { resumoFiltros, PEND, ORDEM_PEND, selo, pendencia, pessoaDe, abertura, indicadorFixo, cartao, carregando, trilha, construirFiltros, lerFiltros, aplicarFiltros, barrasPorCampo, tabelaPessoas, colsPessoaPend, colsPessoaReg, valorColuna, listaProcessos, indicadores, renderOficinas, modeloVeiculo, modeloPrincipal,
+                  criadorMulti, criadorCelula, campoDataLista, botoesExportar, alterna, casa, porArr, rotaAtual };
 
   document.addEventListener("DOMContentLoaded", async () => {
     try { await GS.DB.garantir(); } catch (_) {}   // resolve o papel antes de montar o menu
