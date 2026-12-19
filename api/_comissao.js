@@ -150,6 +150,7 @@ export async function carregarComissao({ saJson, sheetSinistro }, tipo, token) {
   }
   const saida = { tipo, valores: VALORES, mesAtual: atual, meses, comissao, equipe };
   if (ehAnalista) {
+    saida.admissoes = Object.fromEntries([...admissoes].map(([nome, admissao]) => [nome, { admissao, completa: completaEm(admissao) }]));
     const campos = ["analista", "status", "data", "protocolo", "nome", "placa", "tipo", "evento"], desde = meses[meses.length - 1];
     saida.eventos = { campos, linhas: eventos.filter((e) => e.data.slice(0, 7) >= desde).map((e) => campos.map((c) => e[c])) };
   }

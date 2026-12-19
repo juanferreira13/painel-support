@@ -288,9 +288,16 @@ table.admissao th, table.admissao td { padding-left: 6px; padding-right: 6px; }
 .selo-direito { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--linha); color: var(--tinta-2); }
 .selo-direito.sim { background: #dff0e0; color: #1c5a26; }
 .selo-direito.pendente { background: #fdeccd; color: #7a4a00; }
+.cel-escolha.editar-admissao { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; white-space: nowrap; }
+.cel-escolha.editar-admissao.vazia { color: var(--tinta); border-color: var(--aviso); }
 .edit-cel.quantidade { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
 .titulo-comissao { flex: 1 1 300px; min-width: 0; }
-@media (max-width: 1399px) { .cartao.par-comissao { grid-column: span 12; } }
+@media (max-width: 1399px) {
+  .cartao.par-comissao { grid-column: span 12; }
+  /* cabe a coluna do total sem rolar para o lado */
+  table.comissao th, table.comissao td { padding-left: 6px; padding-right: 6px; }
+  table.comissao .selo-direito { white-space: normal; max-width: 130px; border-radius: 10px; text-align: center; }
+}
 .avisos-comissao { display: grid; gap: 10px; margin-bottom: 14px; }
 .avisos-comissao:empty { display: none; }
 .incluir-nome { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin-top: 14px; font-size: 12.5px; color: var(--tinta-2); }

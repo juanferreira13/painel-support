@@ -43,6 +43,46 @@
     return inp;
   }
 
+  /* Janela da data de admissão: incluir, trocar ou apagar. aoSalvar(data) grava ("" apaga) e devolve o erro ou "". */
+  function janelaAdmissao(nome, atual, aoSalvar) {
+    if (document.querySelector("dialog.janela[open]")) return;
+    const dlg = el("dialog", { class: "janela estreita", "aria-labelledby": "janela-titulo" }), origem = document.activeElement;
+    const fechar = () => { if (dlg.open) dlg.close(); dlg.remove(); if (origem && origem.isConnected) origem.focus({ preventScroll: true }); };
+    const msg = el("p", { class: "janela-msg", role: "status" }), avisar = (texto, erro) => { msg.textContent = texto; msg.classList.toggle("erro", !!erro); };
+    const botao = (texto, classe, acao) => { const b = el("button", { type: "button", class: "botao" + classe }, texto); b.addEventListener("click", acao); return b; };
+    const MIN = "1980-01-01", hoje = GS.isoDia(new Date()), inp = el("input", { type: "date", min: MIN, max: hoje, "aria-label": "Data de admissão de " + nome });
+    inp.value = atual;
+    async function gravar(data) {
+      const campos = [...dlg.querySelectorAll("button, input")];
+      for (const c of campos) c.disabled = true;
+      avisar("Salvando…");
+      const erro = await aoSalvar(data);
+      if (!erro) { fechar(); return; }
+      for (const c of campos) c.disabled = false;
+      avisar(erro, true);
+    }
+    function salvar() {
+      const v = inp.value, pedir = (texto) => { avisar(texto, true); inp.focus(); };
+      if (inp.validity.badInput) return pedir("Data incompleta. Confira o dia, o mês e o ano.");
+      if (!v) return pedir("Informe a data de admissão.");
+      if (v < MIN || v > hoje) return pedir("Data inválida. Confira o ano: só vale data até hoje.");
+      if (v === atual) return fechar();
+      gravar(v);
+    }
+    inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); salvar(); } });
+    const cab = el("div", { class: "janela-cab" }), tit = el("div"), corpo = el("div", { class: "janela-corpo" }), campo = el("label", { class: "campo" }, "Data de admissão"), pe = el("div", { class: "janela-acoes" });
+    tit.append(el("h2", { id: "janela-titulo" }, "Data de admissão"), el("p", { class: "sub" }, nome)); cab.append(tit);
+    campo.append(inp);
+    pe.append(botao("Salvar", " destaque", salvar));
+    if (atual) pe.append(botao("Apagar data", " claro", () => gravar("")));
+    pe.append(botao("Cancelar", " claro", fechar));
+    corpo.append(campo, msg, pe); dlg.append(cab, corpo);
+    dlg.addEventListener("cancel", (ev) => { ev.preventDefault(); fechar(); });   // Esc
+    for (const velha of document.querySelectorAll("dialog.janela")) velha.remove();
+    document.body.append(dlg);
+    dlg.showModal(); inp.focus();
+  }
+
   GS.renderComissao = async function (chave, mount) {
     const H = GS._helpers, cfg = GS.SETORES[chave], tipo = cfg.comissao, ehAnalista = tipo === "analistas";
     const naTela = () => H.rotaAtual() === "dashboard/" + chave;
@@ -136,7 +176,7 @@
     grade.append(cTabela.c, cBarras.c);
     let cAdmissao, cMatriz, cLista;
     if (ehAnalista) {
-      cAdmissao = H.cartao("oito par-comissao", "Data de admissão dos analistas", "Quem teve evento nos 3 meses que terminam no mês escolhido. " + (edita ? "Digite a data de admissão: ela fica guardada e não se perde quando a base é atualizada." : "A data é preenchida pela coordenação."));
+      cAdmissao = H.cartao("oito par-comissao", "Data de admissão dos analistas", "Quem teve evento nos 3 meses que terminam no mês escolhido. " + (edita ? "Clique na data para informar, editar ou apagar. Ela fica guardada e não se perde quando a base é atualizada." : "A data é preenchida pela coordenação."));
       cMatriz = H.cartao("", "Eventos por analista e status SGA", "Eventos do mês pela data do comunicado. Arquivado, cancelado e excluir não entram; os marcados como CONSIDERAR entram. Clique em um número ou em um total para ver os eventos.");
       cLista = comExportar("", "Eventos do mês", "");
       grade.append(cAdmissao.c, cMatriz.c, cLista.c);
@@ -151,16 +191,35 @@
 
     /* ------------------------------------------------ tabela da comissão */
     const COLUNAS = ehAnalista
-      ? [["Analista"], ["Tem direito", (l) => FAZ_PARTE[l.direito] || "—"], ["Eventos", (l) => l.eventos, "eventos"], [`Eventos × ${R$(v$.evento)}`, (l) => l.valorEventos, "valorEventos", true],
+      ? [["Analista"], ["Data de admissão", (l) => dataBr(l.admissao) || "—", "", false, "admissao"], ["Tem direito", (l) => FAZ_PARTE[l.direito] || "—", "", false, "direito"], ["Eventos", (l) => l.eventos, "eventos"], [`Eventos × ${R$(v$.evento)}`, (l) => l.valorEventos, "valorEventos", true],
          ["Divisão", (l) => l.divisao, "divisao", true], ["Vistorias", (l) => l.vistorias, "vistorias"], [`Vistorias × ${R$(v$.vistoriaAnalistas)}`, (l) => l.valorVistorias, "valorVistorias", true], ["Total da comissão", (l) => l.total, "total", true]]
       : [["Regulador"], ["Vistorias", (l) => l.vistorias, "vistorias"], [`Total da comissão (× ${R$(v$.vistoriaReguladores)})`, (l) => l.total, "total", true]];
-    const semCalculo = (l) => ehAnalista && (l.direito === "pendente" || !l.direito);   // sem a data de admissão não há valor
+    const semCalculo = (l) => ehAnalista && l.direito === "pendente";   // sem a data de admissão não há valor
     const textoCelula = (l, [, de, , dinheiro], fmt) => { const v = de(l); return dinheiro ? (semCalculo(l) ? "—" : fmt(v)) : v == null ? "—" : typeof v === "number" ? nf.format(v) : v; };
+    // data de admissão: para a coordenação é um botão que abre a janela; para os demais, só o texto
+    function celulaAdmissao(td, nome, admissao) {
+      if (!edita) { td.textContent = dataBr(admissao) || "—"; return; }
+      let b = td.querySelector("button");
+      if (!b) {
+        b = el("button", { type: "button", class: "cel-escolha editar-admissao" });
+        b.append(el("span"), GS.svgIcone(GS.ICONES.preencher, "var(--verde-700)", 14));
+        b.addEventListener("click", (ev) => { ev.stopPropagation(); janelaAdmissao(nome, b.dataset.data, (data) => salvar({ admissao: { nome, data } })); });   // sem o clique da linha, que filtra
+        b.addEventListener("keydown", (ev) => ev.stopPropagation());
+        td.append(b);
+      }
+      b.dataset.data = admissao || "";
+      b.classList.toggle("vazia", !admissao);
+      b.firstChild.textContent = dataBr(admissao) || "Informar data";
+      b.title = admissao ? "Clique para editar a data de admissão" : "Clique para informar a data de admissão";
+      b.setAttribute("aria-label", `Data de admissão de ${nome}: ${dataBr(admissao) || "em branco"}. Editar`);
+    }
+    const direitoEm = (p) => (!p.admissao ? "pendente" : p.completa.slice(0, 7) <= estado.mes ? "sim" : "nao");
     let linhasTela = [], desenhoTabela = "", celulas = new Map();
 
     function linhasComissao(doStatus) {
       const mes = dados.comissao[estado.mes].linhas, tem = new Set(mes.map((l) => l.nome)), fora = [];
-      const nova = (nome) => { if (!tem.has(nome)) { tem.add(nome); fora.push({ nome, direito: "", eventos: 0, vistorias: null, valorEventos: 0, divisao: 0, valorVistorias: 0, total: 0 }); } };
+      const nova = (nome) => { if (!tem.has(nome)) { const p = ehAnalista && (dados.admissoes || {})[nome] || { admissao: "", completa: "" };
+        tem.add(nome); fora.push({ nome, ...p, direito: ehAnalista ? direitoEm(p) : "", incluido: true, eventos: 0, vistorias: null, valorEventos: 0, divisao: 0, valorVistorias: 0, total: 0 }); } };
       if (edita) {
         if (!ehAnalista) for (const p of dados.equipe[estado.mes]) nova(p.nome);
         for (const nome of extras.get(estado.mes) || []) nova(nome);
@@ -195,7 +254,8 @@
         tr.setAttribute("aria-label", `${l.nome}: ${semCalculo(l) ? "comissão não calculada" : R$(l.total)}. Filtrar`);
         COLUNAS.forEach((c, i) => {
           if (!i || (campo && c[2] === "vistorias")) return;
-          if (ehAnalista && i === 1) { tds[i].replaceChildren(seloDireito(l.direito, l.completa)); return; }
+          if (c[4] === "admissao") { celulaAdmissao(tds[i], l.nome, l.admissao); return; }
+          if (c[4] === "direito") { tds[i].replaceChildren(seloDireito(l.direito, l.completa)); return; }
           tds[i].textContent = textoCelula(l, c, R$); tds[i].classList.toggle("zero", !c[1](l));
         });
       }
@@ -225,7 +285,7 @@
     }
     const tituloMes = () => mesRotulo(estado.mes) + (estado.mes === dados.mesAtual ? " (em andamento)" : "");
     const totais = (fmt) => COLUNAS.map((c, i) => (!i ? "Total" : !c[2] ? "" : c[3] ? fmt(soma(linhasTela, c[2])) : nf.format(soma(linhasTela, c[2]))));
-    const linhasExportar = (fmt) => linhasTela.filter((l) => l.direito || !ehAnalista).filter((l) => ehAnalista || l.vistorias != null)
+    const linhasExportar = (fmt) => linhasTela.filter((l) => !l.incluido)
       .map((l) => COLUNAS.map((c, i) => (i ? textoCelula(l, c, fmt) : l.nome))).concat([totais(fmt)]);
     const arquivo = (ext) => `${chave}-${estado.mes}.${ext}`;
     cTabela.exp.csv.addEventListener("click", () => GS.exportarCsv(arquivo("csv"), COLUNAS.map((c) => c[0]), linhasExportar(valorCsv)));
@@ -238,28 +298,17 @@
     let desenhoAdmissao = "", linhasAdm = new Map();
     function desenharAdmissao(doStatus) {
       const equipe = dados.equipe[estado.mes].filter((p) => daPessoa(p.nome) && (!doStatus || doStatus.has(p.nome)));
-      const direitoDe = (p) => (!p.admissao ? "pendente" : p.completa.slice(0, 7) <= estado.mes ? "sim" : "nao");
       const desenho = estado.mes + "|" + equipe.map((p) => p.nome).join("|");
       if (desenho !== desenhoAdmissao) {
         desenhoAdmissao = desenho; linhasAdm = new Map();
         if (!equipe.length) { cAdmissao.corpo.replaceChildren(el("div", { class: "vazio" }, "Nenhum analista com os filtros atuais.")); return; }
         const t = el("table", { class: "dados admissao" }), cab = el("tr"), corpo = el("tbody"), i = dados.meses.indexOf(estado.mes);
         const mesesAntes = [2, 1, 0].map((n) => { const [a, m] = estado.mes.split("-").map(Number), k = a * 12 + m - 1 - n; return `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, "0")}`; });
-        for (const rot of ["Analista", ...mesesAntes.map((m) => "Eventos " + mesRotulo(m)), "Data de admissão", "Direito em " + mesRotulo(estado.mes)]) cab.append(el("th", { scope: "col" }, rot));
+        for (const rot of ["Analista", "Data de admissão", "Direito em " + mesRotulo(estado.mes), ...mesesAntes.map((m) => "Eventos " + mesRotulo(m))]) cab.append(el("th", { scope: "col" }, rot));
         t.appendChild(el("thead")).append(cab);
         for (const p of equipe) {
           const tr = el("tr", { tabindex: "0", role: "button", "aria-label": `${p.nome}. Filtrar` }), tdData = el("td"), direito = el("td");
-          tr.append(el("td", null, p.nome), ...p.eventos.map((n) => el("td", n ? null : { class: "zero" }, nf.format(n))), tdData, direito);
-          if (edita) {
-            const campo = H.campoDataLista({ rotulo: p.nome, admissao: p.admissao }, { rot: "Data de admissão", key: "admissao", min: "1980-01-01" }, async (_, v) => {
-              const erro = await salvar({ admissao: { nome: p.nome, data: v.admissao } });
-              GS.DB.erroAoSalvar = erro;
-              return !erro;
-            });
-            campo.addEventListener("click", (ev) => ev.stopPropagation());
-            campo.addEventListener("keydown", (ev) => ev.stopPropagation());
-            tdData.append(campo);
-          }
+          tr.append(el("td", null, p.nome), tdData, direito, ...p.eventos.map((n) => el("td", n ? null : { class: "zero" }, nf.format(n))));
           aoAtivar(tr, () => filtraPessoa(p.nome));
           corpo.append(tr); linhasAdm.set(p.nome, { tr, tdData, direito });
         }
@@ -269,8 +318,8 @@
       for (const p of equipe) {
         const l = linhasAdm.get(p.nome);
         l.tr.classList.toggle("ativa", ativa(p.nome));
-        if (!edita) l.tdData.textContent = p.admissao ? dataBr(p.admissao) : "—";
-        l.direito.replaceChildren(seloDireito(direitoDe(p), p.completa));
+        celulaAdmissao(l.tdData, p.nome, p.admissao);
+        l.direito.replaceChildren(seloDireito(direitoEm(p), p.completa));
       }
     }
 
@@ -306,7 +355,7 @@
       if (ehAnalista) {
         const semAnalista = doMes.filter((e) => e.analista === SEM_ANALISTA).length, comDireito = linhas.filter((l) => l.direito === "sim").length;
         const valorEventos = soma(linhas, "valorEventos") + soma(linhas, "divisao"), divididos = soma(linhas, "divisao"), vist = linhas.filter((l) => l.direito === "sim");
-        if (mes.pendentes.length) notas.push(aviso("atencao", `Falta a data de admissão de ${mes.pendentes.join(", ")}. Sem ela não dá para saber quem tem direito: ${mes.pendentes.length === 1 ? "essa pessoa fica" : "essas pessoas ficam"} sem cálculo e os valores dos outros ainda podem mudar.`));
+        if (mes.pendentes.length) notas.push(aviso("atencao", `Falta a data de admissão de ${mes.pendentes.join(", ")}. ${edita ? "Clique em “Informar data” na tabela abaixo. " : ""}Sem ela não dá para saber quem tem direito: ${mes.pendentes.length === 1 ? "essa pessoa fica" : "essas pessoas ficam"} sem cálculo e os valores dos outros ainda podem mudar.`));
         if (mes.aDividir && !mes.recebem) notas.push(aviso("atencao", `${plural(mes.aDividir, "evento é", "eventos são")} de quem ainda não tem direito, mas não há analista com direito para receber a divisão.`));
         if (semAnalista) notas.push(aviso("info", `${plural(semAnalista, "evento do mês está", "eventos do mês estão")} sem analista responsável no SGA e não ${semAnalista === 1 ? "entra" : "entram"} na comissão.`));
         if (estado.fsga.length) notas.push(aviso("info", "O filtro de status muda a matriz e a lista de eventos. O valor da comissão é sempre o do mês inteiro de cada analista."));
@@ -317,7 +366,7 @@
           ["Total da comissão", R$(soma(linhas, "total")), mesAberto ? "mês em andamento" : mesRotulo(estado.mes), "dinheiro"]);
       } else {
         const com = linhas.filter((l) => l.vistorias);
-        if (!mes.linhas.length) notas.push(aviso("info", `Nenhuma vistoria digitada em ${mesRotulo(estado.mes)}. ` + (edita ? "Digite as quantidades na tabela abaixo." : "As quantidades são preenchidas pela coordenação.")));
+        if (!mes.linhas.length && !edita) notas.push(aviso("info", `Nenhuma vistoria digitada em ${mesRotulo(estado.mes)}. As quantidades são preenchidas pela coordenação.`));   // para quem digita, a página não pode "subir" ao salvar a primeira
         ind.push(["Vistorias do mês", nf.format(soma(linhas, "vistorias")), "digitadas pela coordenação", "tabela"], ["Reguladores com vistoria", nf.format(com.length), mesRotulo(estado.mes), "reguladores"],
           ["Total da comissão", R$(soma(linhas, "total")), `${R$(v$.vistoriaReguladores)} por vistoria`, "dinheiro"]);
       }

@@ -37,7 +37,11 @@ export default async function handler(req, res) {
   if (!saJson || !sheetSinistro) return json(res, 501, { configurado: false, erro: "GOOGLE_SERVICE_ACCOUNT_JSON / SHEET_SINISTRO ausentes." });
   const cfg = { saJson, sheetSinistro }, podeEditar = auth.papel === "gerencial";
   if (req.method === "GET") {
-    try { return json(res, 200, { ...(await carregarComissao(cfg, tipo)), podeEditar }); }
+    try {
+      const saida = await carregarComissao(cfg, tipo);
+      if (!podeEditar) delete saida.admissoes;   // a lista completa só serve para editar
+      return json(res, 200, { ...saida, podeEditar });
+    }
     catch (e) { return json(res, 502, { erro: "Falha ao ler o Google Sheets: " + (e && e.message || e) }); }
   }
   if (!podeEditar) return json(res, 403, { erro: "Só a coordenação pode alterar a comissão." });

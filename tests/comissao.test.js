@@ -116,6 +116,7 @@ test('eventos do mês: uma linha do SGA = um evento; sem analista vai separado',
   assert.deepEqual(r.equipe[somarMeses(MES, -1)].map((p) => p.nome), ['ANTIGA'], 'a lista olha os 3 meses que terminam no mês');
   assert.deepEqual(r.equipe[MES].map((p) => p.nome), ['ANA', 'BIA']);
   assert.equal(r.podeEditar, false);
+  assert.equal('admissoes' in r, false, 'a lista completa de admissões só vai para quem edita');
 });
 test('só a coordenação grava; a primeira gravação cria a aba e as seguintes trocam a mesma linha', async () => {
   escritas.length = 0;
@@ -128,6 +129,12 @@ test('só a coordenação grava; a primeira gravação cria a aba e as seguintes
   r = await chamar('coord', 'analistas', { admissao: { nome: 'BIA', data: hojeSaoPaulo().slice(0, 8) + '01' } });
   await chamar('coord', 'analistas', { admissao: { nome: 'ANA', data: '2021-02-03' } });
   assert.deepEqual(abas['COMISSÃO ADMISSÃO'].slice(1).map((l) => l.slice(0, 2)), [['ANA', '03/02/2021'], ['BIA', br('01')]]);
+  assert.equal((await chamar('coord', 'analistas')).admissoes.ANA.admissao, '2021-02-03', 'a data trocada é a que vale');
+  r = await chamar('coord', 'analistas', { admissao: { nome: 'ANA', data: '' } });
+  assert.equal('ANA' in r.admissoes, false, 'apagar a data volta a pessoa para pendente');
+  assert.ok(r.comissao[MES].pendentes.includes('ANA'));
+  await chamar('coord', 'analistas', { admissao: { nome: 'ANA', data: '2021-02-03' } });
+  assert.equal(abas['COMISSÃO ADMISSÃO'].length, 3, 'trocar e apagar usam a mesma linha');
   r = await chamar('coord', 'analistas', { vistorias: { mes: MES, nome: 'ANA', quantidade: '3' } });
   assert.deepEqual(r.comissao[MES].linhas.map((l) => [l.nome, l.valorEventos, l.divisao, l.valorVistorias, l.total]), [['ANA', 10, 5, 15, 30], ['BIA', 0, 0, 0, 0]]);
   r = await chamar('coord', 'reguladores', { vistorias: { mes: MES, nome: 'Lucas', quantidade: 2 } });

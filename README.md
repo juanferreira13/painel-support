@@ -41,7 +41,8 @@ os dois; os analistas veem só **Comissão Analistas** e os reguladores só **Co
   tem são divididos igualmente entre quem tem direito e teve evento no mês. Sem data de admissão, a pessoa fica sem cálculo.
 - **Reguladores** — vistorias digitadas x R$ 30,00. A regra dos 3 meses não se aplica.
 
-O que a coordenação digita fica em duas abas da planilha gerencial, criadas na primeira gravação: **COMISSÃO ADMISSÃO**
+A coordenação informa, edita ou apaga a data de admissão clicando nela (tabela da comissão ou quadro das admissões).
+O que ela digita fica em duas abas da planilha gerencial, criadas na primeira gravação: **COMISSÃO ADMISSÃO**
 (analista e data de admissão) e **COMISSÃO VISTORIAS** (mês, função, nome e quantidade). O integrador não mexe nelas, então a
 atualização da base não apaga nada. O cálculo é refeito a cada abertura: se um status mudar no SGA, o mês antigo muda junto.
 

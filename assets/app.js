@@ -369,8 +369,8 @@
      e nunca com o calendário aberto (ele muda o valor a cada troca de mês ou ano). */
   const DATA_MIN = "2020-01-01";   // o SIGA não tem processo antes de 2020
   function campoDataLista(p, col, aoEditar) {
-    const MIN = col.min || DATA_MIN, MAX = "2099-12-31", PAUSA = 1500;
-    const inp = el("input", { type: "date", class: "edit-cel", min: MIN, max: MAX, "aria-label": `${col.rot}. ${p.rotulo || "Protocolo " + p.protocoloSiga}` });
+    const MIN = DATA_MIN, MAX = "2099-12-31", PAUSA = 1500;
+    const inp = el("input", { type: "date", class: "edit-cel", min: MIN, max: MAX, "aria-label": `${col.rot}. Protocolo ${p.protocoloSiga}` });
     inp.value = p[col.key] || "";
     let confirmado = inp.value, pedido = inp.value, espera = null, fila = Promise.resolve();   // confirmado = o que está na planilha
     const marcar = (classe, aviso) => {
@@ -2280,7 +2280,7 @@
 
   // expõe para formulario.js e comissao.js reaproveitarem helpers
   GS._helpers = { resumoFiltros, PEND, ORDEM_PEND, selo, pendencia, pessoaDe, abertura, indicadorFixo, cartao, carregando, trilha, construirFiltros, lerFiltros, aplicarFiltros, barrasPorCampo, tabelaPessoas, colsPessoaPend, colsPessoaReg, valorColuna, listaProcessos, indicadores, renderOficinas, modeloVeiculo, modeloPrincipal,
-                  criadorMulti, criadorCelula, campoDataLista, botoesExportar, alterna, casa, porArr, rotaAtual };
+                  criadorMulti, criadorCelula, botoesExportar, alterna, casa, porArr, rotaAtual };
 
   document.addEventListener("DOMContentLoaded", async () => {
     try { await GS.DB.garantir(); } catch (_) {}   // resolve o papel antes de montar o menu
