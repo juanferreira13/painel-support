@@ -41,14 +41,17 @@ os dois; os analistas veem só **Comissão Analistas** e os reguladores só **Co
 
 - **Analistas** — cada linha da aba SGA é um evento, contado no mês da DATA COMUNICADO EVENTO para o ANALISTA RESPONSAVEL.
   Vale a coluna STATUS SGA dessa aba: arquivado, cancelado e EXCLUIR ficam fora; `ARQUIVADO CONSIDERAR` e `CANCELADO
-  CONSIDERAR` entram e aparecem sempre (indicadores e colunas do quadro), mesmo zerados no mês. Cada evento e cada
+  CONSIDERAR` entram e aparecem sempre (colunas do quadro por evento), mesmo zerados no mês. Cada evento e cada
   vistoria valem R$ 5,00. Tem direito quem completa 3 meses de casa até o último dia do mês; os eventos de quem ainda não
   tem são divididos igualmente entre quem tem direito e teve evento no mês. Sem data de admissão, a pessoa fica sem cálculo.
 - Eventos e vistorias dos analistas dividem o mesmo quadro, nas abas **Por evento** e **Por vistoria**.
+- Evento sem ANALISTA RESPONSAVEL não entra na comissão e aparece num aviso, com a lista em "Ver eventos". O de status
+  `ONLINE` (entrada de novo processo) não vira aviso.
 - **Reguladores** — vistorias x R$ 30,00. A regra dos 3 meses não se aplica.
 - **Vistorias (dos dois)** — planilha ANALISTAS (`SHEET_VISTORIAS`, só leitura; `api/_vistorias.js`), uma aba "VISTORIA
   PRESENCIAL" por mês; a do mês corrente não traz o mês no nome. Conta a linha com DATA REALIZADA no mês da aba, como nos
-  quadros da própria planilha; sem analista (ou regulador) ela não entra e aparece num aviso. O primeiro nome vira o nome
+  quadros da própria planilha; sem analista (ou regulador) ela não entra e aparece num aviso. Vistoria sem DATA REALIZADA
+  também não entra; o aviso dela só aparece na tela dos reguladores. O primeiro nome vira o nome
   completo quando só uma pessoa da base tem aquele nome.
 
 A coordenação informa, edita ou apaga a data de admissão clicando nela, na tabela da comissão.

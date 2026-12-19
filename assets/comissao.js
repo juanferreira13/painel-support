@@ -8,8 +8,9 @@
   "use strict";
   const GS = window.GS, { el, nf, moeda, mesRotulo, dataBr, aoAtivar, plural } = GS;
   const G = GS.graficos, SEM_ANALISTA = "(sem analista)";
-  // os arquivados e cancelados que entram na comissão; aparecem sempre, mesmo zerados no mês
-  const A_CONSIDERAR = [["ARQUIVADO CONSIDERAR", "Arquivados a considerar"], ["CANCELADO CONSIDERAR", "Cancelados a considerar"]];
+  // os arquivados e cancelados que entram na comissão: colunas que aparecem sempre no quadro, mesmo zeradas no mês
+  const A_CONSIDERAR = ["ARQUIVADO CONSIDERAR", "CANCELADO CONSIDERAR"];
+  const NOVO_PROCESSO = "ONLINE";   // entrada de novo processo: ainda sem analista é o normal, não vira aviso
   const soma = (lista, campo) => lista.reduce((s, l) => s + (l[campo] || 0), 0);
   const valorCsv = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const FAZ_PARTE = { sim: "Sim", nao: "Não", pendente: "Falta a data de admissão" };
@@ -57,6 +58,26 @@
     for (const velha of document.querySelectorAll("dialog.janela")) velha.remove();
     document.body.append(dlg);
     dlg.showModal(); inp.focus();
+  }
+
+  /* Janela com a lista dos eventos de um aviso: só leitura, com ordem por coluna e exportação. */
+  function janelaEventos(titulo, sub, eventos, cfg, nomeArquivo) {
+    const H = GS._helpers, est = { _multi: {} }, origem = document.activeElement, dlg = el("dialog", { class: "janela", "aria-labelledby": "janela-titulo" });
+    const fechar = () => { if (dlg.open) dlg.close(); dlg.remove(); if (origem && origem.isConnected) origem.focus({ preventScroll: true }); };
+    const botao = (texto, classe, acao) => { const b = el("button", { type: "button", class: "botao" + classe }, texto); b.addEventListener("click", acao); return b; };
+    const cab = cfg.colunas.map((c) => c.rot), linhas = () => (est.ordenadas || eventos).map((p) => cfg.colunas.map((c) => H.valorColuna(p, c, cfg)));
+    const topo = el("div", { class: "janela-cab" }), tit = el("div"), acoes = el("div", { class: "janela-acoes" }), corpo = el("div", { class: "janela-corpo" });
+    const bFechar = botao("Fechar", " claro", fechar);
+    tit.append(el("h2", { id: "janela-titulo" }, titulo), el("p", { class: "sub" }, sub));
+    acoes.append(botao("Exportar CSV", "", () => GS.exportarCsv(nomeArquivo + ".csv", cab, linhas())),
+      botao("Exportar PDF", " claro", () => GS.exportarPdf(nomeArquivo + ".pdf", { titulo, subtitulo: sub, filtros: [], indicadores: [], cabecalho: cab, linhas: linhas() })), bFechar);
+    topo.append(tit, acoes); dlg.append(topo, corpo);
+    H.listaProcessos(corpo, eventos, cfg, est);
+    dlg.addEventListener("cancel", (ev) => { ev.preventDefault(); fechar(); });   // Esc
+    dlg.addEventListener("click", (ev) => { if (ev.target === dlg) fechar(); });   // clique fora da janela fecha
+    for (const velha of document.querySelectorAll("dialog.janela")) velha.remove();
+    document.body.append(dlg);
+    dlg.showModal(); bFechar.focus();
   }
 
   GS.renderComissao = async function (chave, mount) {
@@ -141,10 +162,9 @@
     mount.replaceChildren(H.abertura(cfg, cfg.tituloDash, cfg.ledeDash), sec, area);
 
     // eventos e vistorias no mesmo quadro: as abas no canto de cima, à esquerda, escolhem a visão
-    let mostrarVisao = null;
     function quadroComAbas(visoes) {
       const q = H.cartao("com-abas"), faixa = el("div", { class: "abas-quadro", role: "tablist", "aria-label": "Ver por evento ou por vistoria" }), itens = [];
-      mostrarVisao = (id) => {
+      const mostrarVisao = (id) => {
         for (const v of itens) {
           const on = v.id === id;
           v.aba.classList.toggle("ativo", on); v.aba.setAttribute("aria-selected", String(on)); v.aba.tabIndex = on ? 0 : -1; v.painel.hidden = !on;
@@ -279,7 +299,7 @@
     const celula = ehAnalista ? H.criadorCelula(estado, () => mudou())("pessoa", "fsga") : null;
 
     const comRolagem = (card) => { let r = card.corpo.querySelector(".rolagem"); if (!r) { r = el("div", { class: "rolagem" }); card.corpo.replaceChildren(r); } return r; };
-    const aviso = (classe, texto) => { const a = el("div", { class: "aviso " + classe }); a.append(GS.svgIcone(GS.ICONES[classe === "atencao" ? "atraso" : "info"], classe === "atencao" ? "var(--aviso)" : "var(--verde-600)", 18), el("p", null, texto)); return a; };
+    const aviso = (classe, texto, ...extra) => { const a = el("div", { class: "aviso " + classe }); a.append(GS.svgIcone(GS.ICONES[classe === "atencao" ? "atraso" : "info"], classe === "atencao" ? "var(--aviso)" : "var(--verde-600)", 18), el("p", null, texto), ...extra); return a; };
 
     // o que ficou de fora da contagem de vistorias do mês, com a placa para achar a linha na planilha
     function notasVistoria() {
@@ -287,17 +307,19 @@
       if (dados.vistoriasErro) return [aviso("atencao", "Não foi possível ler a planilha de vistorias agora. Os valores abaixo estão sem as vistorias.")];
       if (!aba) return [aviso("info", `A planilha de vistorias não tem vistorias de ${rot}.`)];
       const nota = (lista, motivo) => (lista.length ? [aviso("info", `${plural(lista.length, "vistoria", "vistorias")} da aba “${aba.aba}” ${um(lista) ? "está" : "estão"} ${motivo} e não ${um(lista) ? "entra" : "entram"} em ${rot}: ${lista.join(", ")}.`)] : []);
-      return [...nota(aba.semPessoa, `sem ${campoPessoa.toLowerCase()}`), ...nota(aba.semData, "sem data realizada"), ...nota(aba.foraDoMes, "com data de outro mês")];
+      return [...nota(aba.semPessoa, `sem ${campoPessoa.toLowerCase()}`), ...(ehAnalista ? [] : nota(aba.semData, "sem data realizada")), ...nota(aba.foraDoMes, "com data de outro mês")];
     }
 
-    // indicador de um status a considerar: o clique filtra esse status e mostra a visão por evento
-    function indicadorStatus(rotulo, n, status) {
-      const fixo = H.indicadorFixo(rotulo, nf.format(n), n ? "entram na comissão" : "nenhum no mês", "tabela"), on = estado.fsga.includes(status);
-      if (!n && !on) return fixo;
-      const b = el("button", { type: "button", class: "indicador" + (on ? " ativo" : ""), "aria-pressed": String(on), "data-status": status });
-      b.append(...fixo.childNodes);
-      b.addEventListener("click", () => { H.porArr(estado.fsga, ...(on ? [] : [status])); mostrarVisao("evento"); mudou(); });
-      return b;
+    // eventos do mês sem analista no SGA, para a coordenação achar e corrigir; a entrada de novo processo fica de fora
+    function notaSemAnalista(doMes) {
+      const sem = doMes.filter((e) => e.analista === SEM_ANALISTA), lista = sem.filter((e) => e.statusSga !== NOVO_PROCESSO), novos = sem.length - lista.length;
+      if (!lista.length) return [];
+      const um = lista.length === 1, ver = el("button", { type: "button", class: "link" }, um ? "Ver evento" : "Ver eventos");
+      const cfgSem = Object.assign({}, cfg, { unidade: "Eventos", colunas: cfg.colunas.filter((c) => c.key !== "analista") });
+      ver.addEventListener("click", () => janelaEventos("Eventos sem analista responsável · " + tituloMes(),
+        `${plural(lista.length, "evento", "eventos")} sem ANALISTA RESPONSAVEL na aba SGA. Com o analista preenchido no SGA, ${um ? "ele entra" : "eles entram"} na comissão.`
+        + (novos ? ` Fora desta lista: ${plural(novos, "evento", "eventos")} com status ${NOVO_PROCESSO} (entrada de novo processo).` : ""), lista, cfgSem, "eventos-sem-analista-" + estado.mes));
+      return [aviso("info", `${plural(lista.length, "evento do mês está", "eventos do mês estão")} sem analista responsável no SGA e não ${um ? "entra" : "entram"} na comissão.`, ver)];
     }
 
     function atualizar() {
@@ -314,15 +336,14 @@
       if (ehAnalista) estado._multi.fsga.recompor(opcoes(doMes.filter((e) => daPessoa(e.analista)).map((e) => e.statusSga)));
 
       if (ehAnalista) {
-        const semAnalista = doMes.filter((e) => e.analista === SEM_ANALISTA).length, comDireito = linhas.filter((l) => l.direito === "sim").length;
+        const comDireito = linhas.filter((l) => l.direito === "sim").length;
         const valorEventos = soma(linhas, "valorEventos") + soma(linhas, "divisao"), divididos = soma(linhas, "divisao"), vist = linhas.filter((l) => l.direito === "sim");
         if (mes.pendentes.length) notas.push(aviso("atencao", `Falta a data de admissão de ${mes.pendentes.join(", ")}. ${edita ? "Clique em “Informar data” na tabela abaixo. " : ""}Sem ela não dá para saber quem tem direito: ${mes.pendentes.length === 1 ? "essa pessoa fica" : "essas pessoas ficam"} sem cálculo e os valores dos outros ainda podem mudar.`));
         if (mes.aDividir && !mes.recebem) notas.push(aviso("atencao", `${plural(mes.aDividir, "evento é", "eventos são")} de quem ainda não tem direito, mas não há analista com direito para receber a divisão.`));
-        if (semAnalista) notas.push(aviso("info", `${plural(semAnalista, "evento do mês está", "eventos do mês estão")} sem analista responsável no SGA e não ${semAnalista === 1 ? "entra" : "entram"} na comissão.`));
+        notas.push(...notaSemAnalista(doMes));
         if (estado.fsga.length) notas.push(aviso("info", "O filtro de status muda a matriz e a lista de eventos. O valor da comissão é sempre o do mês inteiro de cada analista."));
-        const doStatusNoMes = (status) => doMes.filter((e) => e.statusSga === status && daPessoa(e.analista)).length, considerados = A_CONSIDERAR.reduce((s, [status]) => s + doStatusNoMes(status), 0);
+        const considerados = doMes.filter((e) => A_CONSIDERAR.includes(e.statusSga) && daPessoa(e.analista)).length;
         ind.push(["Eventos do mês", nf.format(eventos.length), eventos.length !== doMes.length ? `de ${nf.format(doMes.length)} no mês` : considerados ? `com ${nf.format(considerados)} a considerar` : "nenhum a considerar", "tabela"],
-          ...A_CONSIDERAR.map(([status, rotulo]) => indicadorStatus(rotulo, doStatusNoMes(status), status)),
           ["Analistas com direito", `${comDireito} de ${linhas.length}`, "3 meses de casa até o fim do mês", "analistas"],
           ["Comissão de eventos", R$(valorEventos), divididos ? `${R$(divididos)} vieram da divisão` : `${R$(v$.evento)} por evento`, "dinheiro"],
           ["Vistorias do mês", nf.format(soma(linhas, "vistorias")), "da planilha de vistorias", "reguladores"],
@@ -334,20 +355,16 @@
           ["Total da comissão", R$(soma(linhas, "total")), `${R$(v$.vistoriaReguladores)} por vistoria`, "dinheiro"]);
       }
       notas.push(...notasVistoria());
-      if (mesAberto) notas.push(aviso("info", "Mês em andamento: os valores mudam até o fim do mês."));
+      if (mesAberto && !ehAnalista) notas.push(aviso("info", "Mês em andamento: os valores mudam até o fim do mês."));
       avisos.replaceChildren(...notas);
-      const focado = resumo.contains(document.activeElement) ? document.activeElement.dataset.status : "";
-      resumo.replaceChildren(...ind.map((i) => (Array.isArray(i) ? H.indicadorFixo(...i) : i)));
-      // uma linha só (analistas): o estilo calcula a letra pelos valores mais compridos (em reais e contagens), para nunca passar da borda
-      const valores = [...resumo.querySelectorAll(".valor")].map((v) => v.textContent), maior = (reais) => Math.max(1, ...valores.filter((t) => t.startsWith("R$") === reais).map((t) => t.length));
-      resumo.style.setProperty("--letras-reais", maior(true));
-      resumo.style.setProperty("--letras-contagem", maior(false));
-      if (focado) { const b = resumo.querySelector(`[data-status="${focado}"]`); if (b) b.focus({ preventScroll: true }); }
+      resumo.replaceChildren(...ind.map((i) => H.indicadorFixo(...i)));
+      // uma linha só (analistas): o estilo calcula a letra pelo valor mais comprido, para nunca passar da borda
+      resumo.style.setProperty("--letras", Math.max(...ind.map((i) => i[1].length)));
       desenharTabela(linhas);
       if (!ehAnalista) G.barras(cBarras.corpo, linhas.filter((l) => l.total > 0).sort((a, b) => b.total - a.total).map((l) => ({ chave: l.nome, nome: l.nome, valor: l.total, texto: R$(l.total), ativa: ativa(l.nome) })), soma(linhas, "total"), filtraPessoa, true);
       else {
         G.matriz(comRolagem(cMatriz), eventos, (e) => e.analista, (e) => e.statusSga, celula.clicar, "Analista", "Status SGA", celula.ativa,
-          { unidade: "eventos", colunasFixas: A_CONSIDERAR.map(([status]) => status).filter((s) => !estado.fsga.length || estado.fsga.includes(s)) });
+          { unidade: "eventos", colunasFixas: A_CONSIDERAR.filter((s) => !estado.fsga.length || estado.fsga.includes(s)) });
         cLista.sub.textContent = `${plural(eventos.length, "evento", "eventos")} em ${tituloMes()}. Ordene clicando nos títulos das colunas.`;
         H.listaProcessos(cLista.corpo, eventos, cfg, estado);
       }

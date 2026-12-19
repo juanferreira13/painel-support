@@ -184,21 +184,16 @@ button.indicador { font: inherit; color: inherit; text-align: left; border-left:
                    cursor: pointer; display: flex; flex-direction: column; }
 button.indicador:hover, button.indicador:focus-visible { box-shadow: 0 0 0 2px var(--verde-300); outline: none; }
 button.indicador.ativo { box-shadow: 0 0 0 2px var(--verde-600); }
-/* Comissão Analistas: os 8 indicadores em uma linha só, em qualquer monitor. Letra e espaços acompanham a largura, e os três
-   em reais (5º, 7º e 8º) são mais largos (--peso). --letras-reais e --letras-contagem, o tamanho dos valores mais compridos, vêm da tela. */
-.indicadores.uma-linha { --peso: 1.4; --vao: clamp(5px, .75vw, 12px); --borda: clamp(6px, .85vw, 14px);
-  --contagem: calc((100cqi - 7 * var(--vao)) / (5 + 3 * var(--peso))); --reais: calc(var(--contagem) * var(--peso));   /* largura de cada tipo de cartão */
-  container-type: inline-size; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.4fr) minmax(0, 1fr) repeat(2, minmax(0, 1.4fr)); grid-template-rows: repeat(3, auto); gap: 0 var(--vao); }
-.uma-linha .indicador { display: grid; grid-row: span 3; grid-template-rows: subgrid; min-width: 0; padding: 14px var(--borda) 12px; }
-.uma-linha .rotulo { font-size: clamp(10px, .9vw, 12.5px); line-height: 1.35; flex-direction: column; align-items: flex-start; gap: 3px; }   /* ícone em cima do título */
-.uma-linha .valor { white-space: nowrap; 
-  font-size: clamp(10px, min((var(--reais) - 2 * var(--borda)) / (var(--letras-reais) * .55), (var(--contagem) - 2 * var(--borda)) / (var(--letras-contagem) * .55)), 28px); }
-.uma-linha .nota { font-size: clamp(10px, .88vw, 12px); line-height: 1.4; }
-@media (max-width: 1180px) {
-  .indicadores.uma-linha { --peso: 1.2; --borda: 6px; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.2fr) minmax(0, 1fr) repeat(2, minmax(0, 1.2fr)); }
-}
+/* Comissão Analistas: os 6 indicadores em uma linha só, todos da mesma largura, em qualquer monitor. Letra e espaços
+   acompanham a largura; --letras, o tamanho do valor mais comprido, vem da tela. */
+.indicadores.uma-linha { --vao: clamp(6px, .9vw, 14px); --borda: clamp(8px, 1.15vw, 18px); --cartao: calc((100cqi - 5 * var(--vao)) / 6);
+  container-type: inline-size; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: repeat(3, auto); gap: 0 var(--vao); }
+.uma-linha .indicador { display: grid; grid-row: span 3; grid-template-rows: subgrid; min-width: 0; padding: 16px var(--borda) 14px; }
+.uma-linha .rotulo { font-size: clamp(10.5px, .9vw, 12.5px); line-height: 1.35; }
+.uma-linha .valor { white-space: nowrap; font-size: clamp(11px, calc((var(--cartao) - 2 * var(--borda)) / (var(--letras) * .55)), 31px); }
+.uma-linha .nota { font-size: clamp(10.5px, .88vw, 12px); line-height: 1.4; }
 @media screen and (max-width: 760px) {   /* celular: continua em uma linha, deslizando para o lado */
-  .indicadores.uma-linha { --reais: 136px; --contagem: 136px; --borda: 12px; grid-template-columns: repeat(8, 136px); overflow-x: auto; padding: 3px 3px 8px; margin: -3px -3px 10px; }
+  .indicadores.uma-linha { --cartao: 150px; --borda: 14px; grid-template-columns: repeat(6, var(--cartao)); overflow-x: auto; padding: 3px 3px 8px; margin: -3px -3px 10px; }
   .uma-linha .rotulo, .uma-linha .nota { font-size: 12px; }
 }
 
@@ -410,6 +405,7 @@ dialog.janela::backdrop { background: rgba(20, 20, 20, .45); }
 .aviso.info { border-left-color: var(--verde-600); }
 .aviso svg { flex: none; margin-top: 2px; }
 .aviso p { margin: 0; }
+.aviso .link { flex: none; margin-left: 4px; align-self: center; }
 
 .processo { border-left: 4px solid var(--eixo); padding: 14px 16px; border-bottom: 1px solid var(--linha); }
 .processo:first-child { border-top: 1px solid var(--linha); }
