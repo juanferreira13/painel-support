@@ -296,7 +296,7 @@
     analistas: {
       mes: { de: [SGA("DATA COMUNICADO EVENTO", "K", "Eventos"), VISTORIAS("DATA REALIZADA", "G", "Vistorias")], obs: CONTA },
       pessoa: { de: [SGA("ANALISTA RESPONSAVEL", "J", "Eventos"), VISTORIAS("ANALISTA", "D", "Vistorias")], obs: "A data de admissão fica na aba COMISSÃO ADMISSÃO da planilha GERENCIAL SINISTRO v2." },
-      fsga: { de: [SGA("STATUS SGA", "S")], obs: "Arquivado, cancelado e excluir não entram na comissão. ARQUIVADO CONSIDERAR e CANCELADO CONSIDERAR entram." },
+      fsga: { de: [SGA("STATUS SGA", "S")], obs: "Vale o que está nesta coluna: arquivado, cancelado e excluir não entram na comissão; ARQUIVADO CONSIDERAR e CANCELADO CONSIDERAR entram." },
     },
     reguladores: {
       mes: { de: [VISTORIAS("DATA REALIZADA", "G")], obs: CONTA },

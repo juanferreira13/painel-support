@@ -8,6 +8,8 @@
   "use strict";
   const GS = window.GS, { el, nf, moeda, mesRotulo, dataBr, aoAtivar, plural } = GS;
   const G = GS.graficos, SEM_ANALISTA = "(sem analista)";
+  // os arquivados e cancelados que entram na comissão; aparecem sempre, mesmo zerados no mês
+  const A_CONSIDERAR = [["ARQUIVADO CONSIDERAR", "Arquivados a considerar"], ["CANCELADO CONSIDERAR", "Cancelados a considerar"]];
   const soma = (lista, campo) => lista.reduce((s, l) => s + (l[campo] || 0), 0);
   const valorCsv = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const FAZ_PARTE = { sim: "Sim", nao: "Não", pendente: "Falta a data de admissão" };
@@ -138,6 +140,34 @@
     w.append(avisos, resumo, grade); area.append(w);
     mount.replaceChildren(H.abertura(cfg, cfg.tituloDash, cfg.ledeDash), sec, area);
 
+    // eventos e vistorias no mesmo quadro: as abas no canto de cima, à esquerda, escolhem a visão
+    let mostrarVisao = null;
+    function quadroComAbas(visoes) {
+      const q = H.cartao("com-abas"), faixa = el("div", { class: "abas-quadro", role: "tablist", "aria-label": "Ver por evento ou por vistoria" }), itens = [];
+      mostrarVisao = (id) => {
+        for (const v of itens) {
+          const on = v.id === id;
+          v.aba.classList.toggle("ativo", on); v.aba.setAttribute("aria-selected", String(on)); v.aba.tabIndex = on ? 0 : -1; v.painel.hidden = !on;
+        }
+      };
+      for (const [id, rotulo, cards] of visoes) {
+        const aba = el("button", { type: "button", role: "tab", id: "aba-" + id, "aria-controls": "painel-" + id }, rotulo);
+        const painel = el("div", { class: "grade", role: "tabpanel", id: "painel-" + id, "aria-labelledby": "aba-" + id });
+        painel.append(...cards.map((c) => c.c));
+        aba.addEventListener("click", () => mostrarVisao(id));
+        aba.addEventListener("keydown", (ev) => {
+          const passo = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+          if (!passo) return;
+          ev.preventDefault();
+          const v = itens[(itens.findIndex((x) => x.id === id) + passo + itens.length) % itens.length];
+          mostrarVisao(v.id); v.aba.focus();
+        });
+        faixa.append(aba); q.corpo.append(painel); itens.push({ id, aba, painel });
+      }
+      q.c.prepend(faixa); mostrarVisao(visoes[0][0]);
+      return q.c;
+    }
+
     const R$ = (v) => moeda.format(v), v$ = dados.valores;
     const comExportar = (classe, titulo, sub) => {
       const c = H.cartao(classe), exp = H.botoesExportar(), cab = el("div", { class: "cabeca" }), t = el("div", { class: "titulo-comissao" }), p = el("p", { class: "sub" }, sub);
@@ -158,7 +188,7 @@
       cAdmissao = H.cartao("oito par-comissao", "Data de admissão dos analistas", "Quem teve evento nos 3 meses que terminam no mês escolhido, ou vistoria no mês. " + (edita ? "Clique na data para informar, editar ou apagar. Ela fica guardada e não se perde quando a base é atualizada." : "A data é preenchida pela coordenação."));
       cMatriz = H.cartao("", "Eventos por analista e status SGA", "Eventos do mês pela data do comunicado. Arquivado, cancelado e excluir não entram; os marcados como CONSIDERAR entram. Clique em um número ou em um total para ver os eventos.");
       cLista = comExportar("", "Eventos do mês", "");
-      grade.append(cAdmissao.c, cMatriz.c, cVistMes.c, cLista.c, cListaVist.c);
+      grade.append(cAdmissao.c, quadroComAbas([["evento", "Por evento", [cMatriz, cLista]], ["vistoria", "Por vistoria", [cVistMes, cListaVist]]]));
     } else grade.append(cVistMes.c, cListaVist.c);
 
     const filtraPessoa = (nome) => { H.alterna(estado.pessoa, nome); mudou(); };
@@ -289,6 +319,16 @@
       return [...nota(aba.semPessoa, `sem ${campoPessoa.toLowerCase()}`), ...nota(aba.semData, "sem data realizada"), ...nota(aba.foraDoMes, "com data de outro mês")];
     }
 
+    // indicador de um status a considerar: o clique filtra esse status e mostra a visão por evento
+    function indicadorStatus(rotulo, n, status) {
+      const fixo = H.indicadorFixo(rotulo, nf.format(n), n ? "entram na comissão" : "nenhum no mês", "tabela"), on = estado.fsga.includes(status);
+      if (!n && !on) return fixo;
+      const b = el("button", { type: "button", class: "indicador" + (on ? " ativo" : ""), "aria-pressed": String(on), "data-status": status });
+      b.append(...fixo.childNodes);
+      b.addEventListener("click", () => { H.porArr(estado.fsga, ...(on ? [] : [status])); mostrarVisao("evento"); mudou(); });
+      return b;
+    }
+
     function atualizar() {
       const mesAberto = estado.mes === dados.mesAtual, notas = [], ind = [];
       const doMes = dados.eventos.filter((e) => e.dataComunicado.slice(0, 7) === estado.mes);
@@ -309,7 +349,9 @@
         if (mes.aDividir && !mes.recebem) notas.push(aviso("atencao", `${plural(mes.aDividir, "evento é", "eventos são")} de quem ainda não tem direito, mas não há analista com direito para receber a divisão.`));
         if (semAnalista) notas.push(aviso("info", `${plural(semAnalista, "evento do mês está", "eventos do mês estão")} sem analista responsável no SGA e não ${semAnalista === 1 ? "entra" : "entram"} na comissão.`));
         if (estado.fsga.length) notas.push(aviso("info", "O filtro de status muda a matriz e a lista de eventos. O valor da comissão é sempre o do mês inteiro de cada analista."));
-        ind.push(["Eventos do mês", nf.format(eventos.length), eventos.length === doMes.length ? "arquivados e cancelados fora" : `de ${nf.format(doMes.length)} no mês`, "tabela"],
+        const doStatusNoMes = (status) => doMes.filter((e) => e.statusSga === status && daPessoa(e.analista)).length, considerados = A_CONSIDERAR.reduce((s, [status]) => s + doStatusNoMes(status), 0);
+        ind.push(["Eventos do mês", nf.format(eventos.length), eventos.length !== doMes.length ? `de ${nf.format(doMes.length)} no mês` : considerados ? `com ${nf.format(considerados)} a considerar` : "nenhum a considerar", "tabela"],
+          ...A_CONSIDERAR.map(([status, rotulo]) => indicadorStatus(rotulo, doStatusNoMes(status), status)),
           ["Analistas com direito", `${comDireito} de ${linhas.length}`, "3 meses de casa até o fim do mês", "analistas"],
           ["Comissão de eventos", R$(valorEventos), divididos ? `${R$(divididos)} vieram da divisão` : `${R$(v$.evento)} por evento`, "dinheiro"],
           ["Vistorias do mês", nf.format(soma(linhas, "vistorias")), "da planilha de vistorias", "reguladores"],
@@ -323,12 +365,15 @@
       notas.push(...notasVistoria());
       if (mesAberto) notas.push(aviso("info", "Mês em andamento: os valores mudam até o fim do mês."));
       avisos.replaceChildren(...notas);
-      resumo.replaceChildren(...ind.map(([r, v, n, ic]) => H.indicadorFixo(r, v, n, ic)));
+      const focado = resumo.contains(document.activeElement) ? document.activeElement.dataset.status : "";
+      resumo.replaceChildren(...ind.map((i) => (Array.isArray(i) ? H.indicadorFixo(...i) : i)));
+      if (focado) { const b = resumo.querySelector(`[data-status="${focado}"]`); if (b) b.focus({ preventScroll: true }); }
       desenharTabela(linhas);
       G.barras(cBarras.corpo, linhas.filter((l) => l.total > 0).sort((a, b) => b.total - a.total).map((l) => ({ chave: l.nome, nome: l.nome, valor: l.total, texto: R$(l.total), ativa: ativa(l.nome) })), soma(linhas, "total"), filtraPessoa, true);
       if (ehAnalista) {
         desenharAdmissao(doStatus);
-        G.matriz(comRolagem(cMatriz), eventos, (e) => e.analista, (e) => e.statusSga, celula.clicar, "Analista", "Status SGA", celula.ativa, { unidade: "eventos" });
+        G.matriz(comRolagem(cMatriz), eventos, (e) => e.analista, (e) => e.statusSga, celula.clicar, "Analista", "Status SGA", celula.ativa,
+          { unidade: "eventos", colunasFixas: A_CONSIDERAR.map(([status]) => status).filter((s) => !estado.fsga.length || estado.fsga.includes(s)) });
         cLista.sub.textContent = `${plural(eventos.length, "evento", "eventos")} em ${tituloMes()}. Ordene clicando nos títulos das colunas.`;
         H.listaProcessos(cLista.corpo, eventos, cfg, estado);
       }

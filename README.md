@@ -40,9 +40,11 @@ Dois dashboards à parte (`api/comissao.js`, regras em `api/_comissao.js`, tela 
 os dois; os analistas veem só **Comissão Analistas** e os reguladores só **Comissão Reguladores**, sem poder alterar.
 
 - **Analistas** — cada linha da aba SGA é um evento, contado no mês da DATA COMUNICADO EVENTO para o ANALISTA RESPONSAVEL.
-  Arquivado, cancelado e EXCLUIR ficam fora; `ARQUIVADO CONSIDERAR` e `CANCELADO CONSIDERAR` entram. Cada evento e cada
+  Vale a coluna STATUS SGA dessa aba: arquivado, cancelado e EXCLUIR ficam fora; `ARQUIVADO CONSIDERAR` e `CANCELADO
+  CONSIDERAR` entram e aparecem sempre (indicadores e colunas do quadro), mesmo zerados no mês. Cada evento e cada
   vistoria valem R$ 5,00. Tem direito quem completa 3 meses de casa até o último dia do mês; os eventos de quem ainda não
   tem são divididos igualmente entre quem tem direito e teve evento no mês. Sem data de admissão, a pessoa fica sem cálculo.
+- Eventos e vistorias dos analistas dividem o mesmo quadro, nas abas **Por evento** e **Por vistoria**.
 - **Reguladores** — vistorias x R$ 30,00. A regra dos 3 meses não se aplica.
 - **Vistorias (dos dois)** — planilha ANALISTAS (`SHEET_VISTORIAS`, só leitura; `api/_vistorias.js`), uma aba "VISTORIA
   PRESENCIAL" por mês; a do mês corrente não traz o mês no nome. Conta a linha com DATA REALIZADA no mês da aba, como nos

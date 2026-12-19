@@ -297,6 +297,16 @@ table.admissao th, table.admissao td { padding-left: 6px; padding-right: 6px; }
   table.comissao th, table.comissao td { padding-left: 6px; padding-right: 6px; }
   table.comissao .selo-direito { white-space: normal; max-width: 130px; border-radius: 10px; text-align: center; }
 }
+/* quadro com abas no canto de cima, à esquerda (por evento | por vistoria) */
+.abas-quadro { display: flex; gap: 4px; border-bottom: 2px solid var(--linha); margin: -4px 0 16px; }
+.abas-quadro button { border: 0; border-bottom: 3px solid transparent; margin-bottom: -2px; background: transparent; color: var(--tinta-2); cursor: pointer;
+  font: 500 14px var(--fonte); padding: 8px 16px; border-radius: 8px 8px 0 0; white-space: nowrap; }
+.abas-quadro button.ativo { color: var(--tinta); font-weight: 600; border-bottom-color: var(--verde-600); }
+.abas-quadro button:hover:not(.ativo) { color: var(--tinta); background: var(--plano); }
+.abas-quadro button:focus-visible { outline: 2px solid var(--verde); outline-offset: -2px; }
+.com-abas .cartao { padding: 0; border-radius: 0; }
+.com-abas .cartao + .cartao { border-top: 1px solid var(--linha); padding-top: 18px; }
+@media (max-width: 1399px) { .com-abas table.matriz th, .com-abas table.matriz td { padding-left: 4px; padding-right: 4px; } }   /* cabe a coluna do total */
 .avisos-comissao { display: grid; gap: 10px; margin-bottom: 14px; }
 .avisos-comissao:empty { display: none; }
 .progresso { display: inline-flex; align-items: center; gap: 8px; }

@@ -173,7 +173,7 @@
   /* ----------------------------------------------------------- gráfico: matriz de calor (SIGA x SGA) */
   // aoClicar(a, b) e selecionada(a, b) recebem a célula; nos totais falta o lado que foi somado: (a) = total da linha,
   // (undefined, b) = total da coluna e () = total geral, que só é clicável com `totalGeral`.
-  function matriz(caixa, linhas, getA, getB, aoClicar, rotA, rotB, selecionada, { classeCelula, totalGeral, unidade = "processos" } = {}) {
+  function matriz(caixa, linhas, getA, getB, aoClicar, rotA, rotB, selecionada, { classeCelula, totalGeral, unidade = "processos", colunasFixas = [] } = {}) {   // colunasFixas: aparecem mesmo sem nenhum
     rotA = rotA || "SIGA"; rotB = rotB || "SGA";
     if (!linhas.length) { caixa.replaceChildren(el("div", { class: "vazio" }, "Nenhum evento com os filtros atuais.")); return; }
     const n = new Map(), porA = new Map(), porB = new Map(), geral = new Map();
@@ -184,7 +184,7 @@
       geral.set(a, (geral.get(a) || 0) + 1); geral.set(b, (geral.get(b) || 0) + 1);
     }
     const ordem = [...geral.entries()].sort((x, y) => (x[0] === "") - (y[0] === "") || y[1] - x[1]).map(([s]) => s);
-    const linhasM = ordem.filter((s) => porA.has(s)), colunas = ordem.filter((s) => porB.has(s));
+    const linhasM = ordem.filter((s) => porA.has(s)), colunas = ordem.filter((s) => porB.has(s)).concat(colunasFixas.filter((s) => !porB.has(s)));
     if (linhasM.every((s) => /^\d{4}-\d{2}(?:-\d{2})?$/.test(s))) linhasM.sort().reverse();
     const max = Math.max(...n.values());
     const nivel = (v) => (v ? Math.max(1, Math.ceil((5 * Math.log(1 + v)) / Math.log(1 + max))) : 0);
@@ -201,7 +201,7 @@
     const temTotal = temCelula || linhasM.some((a) => marcada(a)) || colunas.some((b) => marcada(undefined, b));
     function total(valor, nome, a, b) {
       const td = el("td", { class: "total" }, nf.format(valor)), geral = a === undefined && b === undefined;
-      if (!aoClicar || (geral && !totalGeral)) return td;
+      if (!aoClicar || !valor || (geral && !totalGeral)) return td;
       td.classList.add("clicavel"); td.setAttribute("tabindex", "0"); td.setAttribute("role", "button");
       td.setAttribute("aria-label", `Total, ${nome}: ${valor}. Filtrar`);
       if (selecionada) td.setAttribute("aria-pressed", String(!(geral ? temTotal : temCelula) && marcada(a, b)));
@@ -230,7 +230,7 @@
       corpo.append(tr);
     }
     const pe = el("tr"); pe.append(el("th", { class: "total", scope: "row" }, "Total"));
-    for (const b of colunas) pe.append(total(porB.get(b), rotB + " " + vazio(b), undefined, b));
+    for (const b of colunas) pe.append(total(porB.get(b) || 0, rotB + " " + vazio(b), undefined, b));
     pe.append(total(linhas.length, "todas as linhas e colunas"));
     corpo.append(pe);
     caixa.replaceChildren(t);
