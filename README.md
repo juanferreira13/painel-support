@@ -26,6 +26,10 @@ hora a modificação da planilha no Drive naquele momento (`modifiedTime`, escop
 quando o integrador gravou. Para marcar uma hora à mão, preencha a coluna B e apague a C. Sem essa linha, o topo
 usa a modificação da planilha no Drive. Os dashboards consultam de novo a cada 30 segundos (cache de 30 segundos).
 
+Se uma leitura do Google ficar parada, o servidor pede de novo depois de alguns segundos e usa a resposta que chegar
+primeiro; sem resposta no limite, devolve erro e a tela mantém os últimos dados (`lerJson` em `api/_core.js`). Gravações
+nunca são repetidas.
+
 Ao lado, o "Último registro em" mostra a data do registro mais recente que entrou nas abas **SGA** (coluna
 DATA COMUNICADO EVENTO) e **INTEGRAÇÃO** (coluna Cadastro), e só delas (ver `ultimoRegistro` em `api/_core.js`).
 Datas depois de hoje são erro de digitação e ficam de fora. Ao passar o mouse, aparece a data de cada aba.

@@ -8,6 +8,29 @@
  * ------------------------------------------------------------------------- */
 import crypto from "node:crypto";
 
+/* ----------------------------------------------------------- leitura com limite de espera */
+// De vez em quando uma leitura do Google fica parada, e a tela esperava junto em "Carregando…". Sem resposta em
+// `reforco` ms (ou se a conexão cair), pede de novo e usa a que chegar primeiro: a primeira continua valendo, porque
+// lenta não é o mesmo que travada. Em `limite` ms desiste. Os tempos padrão, somados aos do token, cabem no
+// maxDuration das rotas (30 s). Só para ler (e para o token): repetir uma gravação poderia duplicar linha.
+export async function lerJson(url, opcoes = {}, { reforco = 6000, limite = 18_000 } = {}) {
+  const corte = new AbortController();
+  let repetiu = false, tReforco, tLimite;
+  const pedir = async () => (await fetch(url, { ...opcoes, signal: corte.signal })).json();
+  const primeira = pedir();
+  const segunda = new Promise((ok, erro) => {
+    const repetir = () => { if (repetiu) return; repetiu = true; clearTimeout(tReforco); pedir().then(ok, erro); };
+    tReforco = setTimeout(repetir, reforco);
+    primeira.catch(repetir);
+  });
+  const prazo = new Promise((_, erro) => { tLimite = setTimeout(() => erro(new Error("o Google demorou demais para responder")), limite); });
+  try { return await Promise.race([Promise.any([primeira, segunda]), prazo]); }
+  catch (e) {
+    const causa = e instanceof AggregateError ? new Error("sem resposta do Google: " + (e.errors[0] && e.errors[0].message || e.errors[0])) : e;
+    throw Object.assign(causa, { semResposta: true });
+  } finally { repetiu = true; clearTimeout(tReforco); clearTimeout(tLimite); corte.abort(); }
+}
+
 /* ----------------------------------------------------------- auth (JWT RS256 -> access token) */
 const b64url = (b) => Buffer.from(b).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
@@ -23,12 +46,11 @@ export async function obterToken(saJson, escopo) {
   }));
   const assinado = `${head}.${claim}`;
   const sig = crypto.createSign("RSA-SHA256").update(assinado).sign(sa.private_key);
-  const res = await fetch("https://oauth2.googleapis.com/token", {
+  const j = await lerJson("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${assinado}.${b64url(sig)}` }),
-  });
-  const j = await res.json();
+  }, { reforco: 3000, limite: 8000 });
   if (!j.access_token) throw new Error("falha na autenticação com o Google: " + (j.error_description || j.error || "sem token"));
   return j.access_token;
 }
@@ -36,8 +58,7 @@ export async function obterToken(saJson, escopo) {
 export async function lerAba(token, sheetId, aba) {
   const rng = encodeURIComponent(`${aba}`);
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${rng}?valueRenderOption=FORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`;
-  const res = await fetch(url, { headers: { authorization: "Bearer " + token } });
-  const j = await res.json();
+  const j = await lerJson(url, { headers: { authorization: "Bearer " + token } });
   if (j.error) throw new Error(`erro ao ler "${aba}" (${sheetId}): ${j.error.status} ${j.error.message}`);
   return j.values || [];
 }
@@ -565,8 +586,7 @@ async function modificadoEmDrive(saJson, sheetId) {
   try {
     const t = await obterToken(saJson, "https://www.googleapis.com/auth/drive.metadata.readonly");
     const url = `https://www.googleapis.com/drive/v3/files/${sheetId}?fields=modifiedTime&supportsAllDrives=true`;
-    const r = await fetch(url, { headers: { authorization: "Bearer " + t } });
-    const j = await r.json();
+    const j = await lerJson(url, { headers: { authorization: "Bearer " + t } });
     return j && j.modifiedTime ? j.modifiedTime : "";
   } catch (_) { return ""; }
 }
@@ -595,6 +615,7 @@ export function impressaoDados(sga, integracao) {
 const isoBrasilia = (d) => new Date(d.valueOf() - 3 * 3600e3).toISOString().slice(0, 19) + "-03:00";
 async function horaDadosSgaIntegracao({ saJson, sheetSinistro, atualizacao, sga, integracao, modificadoDrive }) {
   if (!(sga.length > 1 && integracao.length > 1)) return "";   // leitura incompleta (integrador gravando?): não mexe
+  if (!atualizacao.length) return "";   // não deu para ler a aba: gravar agora cairia em cima da linha 1
   const imp = impressaoDados(sga, integracao);
   const i = atualizacao.findIndex((l) => norm(l && l[0]) === norm(LINHA_CONTROLE));
   const hora = i >= 0 ? trim(atualizacao[i][1]) : "", salva = i >= 0 ? trim(atualizacao[i][2]) : "";
@@ -619,17 +640,20 @@ export async function carregarTudo(cfg) {
   const { saJson, sheetSinistro, sheetReguladores, sheetConsultores } = cfg;
   const token = await obterToken(saJson);
 
+  // Aba que o Google recusou (não existe, por exemplo) segue vazia. Já a que não respondeu interrompe a carga: a tela
+  // mantém os últimos dados, em vez de mostrar zeros como se fossem de verdade.
+  const vazia = (e) => { if (e && e.semResposta) throw e; return []; };
   // Lê as abas necessárias EM PARALELO (corta a latência e evita timeout da função na Vercel).
   const [baseAna, baseVis, reg, ofiAba, sgaCompleta, atualizacao, consultores, integracao, tarefas, modificadoDrive, regularizadores] = await Promise.all([
-    lerAba(token, sheetSinistro, "BASE REGULADOR ANALISTA").catch(() => []),
-    lerAba(token, sheetSinistro, "BASE VISTORIA INICIAL").catch(() => []),
-    sheetReguladores ? lerAba(token, sheetReguladores, "REGULADORES").catch(() => []) : Promise.resolve([]),
-    lerAba(token, sheetSinistro, "OFICINAS").catch(() => []),
+    lerAba(token, sheetSinistro, "BASE REGULADOR ANALISTA").catch(vazia),
+    lerAba(token, sheetSinistro, "BASE VISTORIA INICIAL").catch(vazia),
+    sheetReguladores ? lerAba(token, sheetReguladores, "REGULADORES").catch(vazia) : Promise.resolve([]),
+    lerAba(token, sheetSinistro, "OFICINAS").catch(vazia),
     lerAba(token, sheetSinistro, "SGA!A:AL"),
-    lerAba(token, sheetSinistro, "_ATUALIZACAO_INTEGRADOR!A1:C20").catch(() => []),
+    lerAba(token, sheetSinistro, "_ATUALIZACAO_INTEGRADOR!A1:C20").catch(vazia),
     sheetConsultores ? lerAba(token, sheetConsultores, "CONSULTORES TEC.") : Promise.resolve([]),
-    lerAba(token, sheetSinistro, "INTEGRAÇÃO!A:AF").catch(() => []),
-    lerAba(token, sheetSinistro, "TAREFAS!A:C").catch(() => []),
+    lerAba(token, sheetSinistro, "INTEGRAÇÃO!A:AF").catch(vazia),
+    lerAba(token, sheetSinistro, "TAREFAS!A:C").catch(vazia),
     modificadoEmDrive(saJson, sheetSinistro),
     lerListaRegularizado(token, cfg).then((l) => l.nomes).catch(() => null),   // null = não deu para ler agora (a tela mantém a lista anterior)
   ]);

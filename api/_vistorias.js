@@ -5,7 +5,7 @@
  * quadros da própria planilha, conta a linha cuja DATA REALIZADA é do mês da aba.
  * Só as colunas A:I são lidas: os quadros ao lado repetem os títulos ANALISTA e REGULADOR.
  * ------------------------------------------------------------------------- */
-import { _internos } from "./_core.js";
+import { lerJson, _internos } from "./_core.js";
 const { indexador, paraIso } = _internos;
 
 const NOMES_MESES = ["JANEIRO", "FEVEREIRO", "MARCO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"];
@@ -57,7 +57,7 @@ export function nomeCompleto(curto, nomes, preferidos = new Set()) {
 export async function lerPlanilhaVistorias(token, sheet) {
   const api = `https://sheets.googleapis.com/v4/spreadsheets/${sheet}`;
   const pedir = async (url) => {
-    const j = await (await fetch(url, { headers: { authorization: "Bearer " + token } })).json();
+    const j = await lerJson(url, { headers: { authorization: "Bearer " + token } }, { reforco: 4000, limite: 9000 });   // são duas leituras seguidas
     if (j.error) throw new Error("planilha de vistorias: " + j.error.message);
     return j;
   };
