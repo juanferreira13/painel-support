@@ -303,6 +303,8 @@
     lateral.querySelector(".fechar-lat").addEventListener("click", fechar);
     document.querySelector(".sombra-menu").addEventListener("click", fechar);
     // Tema claro/noturno: a preferência fica salva no navegador (a aplicação inicial está no <head> do index.html)
+    // Atualizar: pede ao dashboard aberto que confira novos dados (sem recarregar a página nem perder filtros)
+    document.getElementById("atualizar-agora").addEventListener("click", () => document.dispatchEvent(new Event("painel:atualizar")));
     const botaoTema = document.getElementById("alternar-tema");
     const aplicarTema = () => {
       const escuro = document.documentElement.dataset.tema === "escuro";
@@ -1673,7 +1675,8 @@
     const intervalo = setInterval(consultarAtualizacoes, 30_000);
     const aoVoltar = () => { if (!document.hidden) consultarAtualizacoes(); };
     document.addEventListener("visibilitychange", aoVoltar);
-    pararAtualizacaoDashboard = () => { ativo = false; clearInterval(intervalo); document.removeEventListener("visibilitychange", aoVoltar); };
+    document.addEventListener("painel:atualizar", consultarAtualizacoes);
+    pararAtualizacaoDashboard = () => { ativo = false; clearInterval(intervalo); document.removeEventListener("visibilitychange", aoVoltar); document.removeEventListener("painel:atualizar", consultarAtualizacoes); };
   }
 
   function indicadorAlerta(chave, rotulo, linhas, estado, atualizar, icone, cor, notaBase) {
