@@ -600,6 +600,17 @@
      Com estado+ativoChave, "Outras" vira clicável: expande o gráfico com todas as categorias
      (cada uma clicável) e um "ver menos" para recolher. */
   const SENT_OUTRAS = "\u0000OUTRAS";
+  // Informações do cartão "Distribuição dos eventos" (seletor). "mes" e "modelo" têm desenho próprio.
+  const DIMENSOES_DIST = [["mes", "Eventos por mês"], ["setor", "Setor"], ["evento", "Tipo de evento"], ["marca", "Marca do veículo"],
+    ["modelo", "Modelo do veículo"], ["uf", "Estado (UF)"], ["cidade", "Cidade"], ["cooperativa", "Cooperativa"]];
+  const DIM_DIST = {
+    setor: { campo: (p) => p.setor, ordem: (d) => (d.listas.setores || []).slice(), chave: "setor" },
+    evento: { campo: (p) => p.evento || "", ordem: (d) => (d.listas.eventos || []).slice(), chave: "evento" },
+    marca: { campo: (p) => p.marca || "", ordem: (d) => (d.listas.marcas || []).slice(), chave: "marca" },
+    uf: { campo: (p) => p.uf || "", ordem: null, chave: "uf", limite: 14 },
+    cidade: { campo: (p) => p.cidade || "", ordem: null, chave: "cidade", limite: 12 },
+    cooperativa: { campo: (p) => p.cooperativa || "", ordem: (d) => (d.listas.cooperativas || []).slice(), chave: "cooperativa" },
+  };
   function barrasPorCampo(corpo, processos, campoFn, ordemFixa, aoClicar, estado, ativoChave, limite) {
     const n = new Map();
     for (const p of processos) { const k = campoFn(p); n.set(k, (n.get(k) || 0) + 1); }
@@ -1391,21 +1402,20 @@
       cards.tarefaOrc = cartao("", "Tarefa × Regulador orçamentista", "Processos em cada tarefa por orçamentista — sem finalizados/negados. Clique numa célula ou num total para filtrar.");
       grade.append(cards.tarefaOrc.c);
     } else { // geral (sinistro)
-      cards.mes = cartao("sete", "Eventos por mês", "Pela competência (coluna AJ do SGA: mês do comunicado). Clique para filtrar.");
-      cards.setor = cartao("cinco", "Por setor", "Distribuição dos eventos entre os setores. Clique para filtrar.");
-      cards.evento = cartao("cinco", "Por evento", "Tipo de evento do sinistro. Clique para filtrar.");
-      cards.marca = cartao("cinco", "Por marca do veículo", "Clique para filtrar.");
-      cards.modelo = cartao("cinco", "Por modelo do veículo", "Clique num modelo para filtrar e ver as versões.");
-      cards.estado = cartao("cinco", "Por estado (UF)", "Distribuição por UF. Clique para filtrar.");
-      cards.cidade = cartao("sete", "Por cidade", "Principais cidades. Clique para filtrar.");
-      cards.coop = cartao("cinco", "Por cooperativa", "Distribuição por cooperativa. Clique para filtrar.");
+      // Um cartão só: o seletor troca a informação (mês, setor, evento, marca, modelo, UF, cidade, cooperativa).
+      cards.dist = cartao("distribuicao", "Distribuição dos eventos", "Escolha o que aparece no gráfico. Clique numa barra ou coluna para filtrar.");
+      const seletorDist = el("select", { class: "dist-seletor", "aria-label": "Informação do gráfico" });
+      for (const [v, r] of DIMENSOES_DIST) seletorDist.append(el("option", { value: v }, r));
+      seletorDist.value = estado.distDim || "mes";
+      seletorDist.addEventListener("change", () => { estado.distDim = seletorDist.value; atualizar(); });
+      const cabecaDist = el("div", { class: "dist-cabeca" });
+      cabecaDist.append(el("label", { class: "dist-rotulo" }, "Mostrar"), seletorDist);
+      cards.dist.c.insertBefore(cabecaDist, cards.dist.corpo);
       cards.matriz = cartao("", "Status no SIGA × status no SGA", "Quantos eventos em cada combinação (cancelados e arquivados agrupados). Clique em uma célula ou em um total para filtrar.");
       cards.motivos = cartao("sete", "Motivos de negativa", "Classificação dos eventos negados no SIGA ou no SGA.");
       // "Só vidros": filtra TODO o painel (lista + gráficos) para eventos de vidros.
-      togglVidros(cards.marca.c);
-      togglVidros(cards.modelo.c);
-      grade.append(cards.mes.c, cards.setor.c, cards.evento.c, cards.marca.c, cards.modelo.c,
-                   cards.estado.c, cards.cidade.c, cards.coop.c, cards.motivos.c, cards.matriz.c);
+      togglVidros(cards.dist.c);
+      grade.append(cards.dist.c, cards.motivos.c, cards.matriz.c);
     }
     function togglVidros(card) {
       const t = el("div", { class: "alternar-dim", role: "group", "aria-label": "Filtrar por vidros" });
@@ -1589,18 +1599,20 @@
           G.matriz(comRolagem(cards.tarefaOrc), base, (p) => tarefaBI(p, cfg), (p) => pessoaDe(p, cfg), m.clicar, "Tarefa", "Orçamentista", m.ativa, { totalGeral: true });
         }
       } else { // geral (sinistro)
-        const eixo = [...new Set(linhas.map((p) => p.competencia).filter(Boolean))].sort();
-        const conta = new Map(); for (const p of linhas) conta.set(p.competencia, (conta.get(p.competencia) || 0) + 1);
-        G.colunasMes(cards.mes.corpo, eixo, conta, (k) => [mesRotulo(k)], (k) => { alterna(estado.competencia, k); sincFiltros(); atualizar(); }, estado.competencia);
-        barrasPorCampo(cards.setor.corpo, linhas, (p) => p.setor, (dados.listas.setores || []).slice(), (k) => { alterna(estado.setor, k); sincFiltros(); atualizar(); }, estado, "setor");
-        const togFiltro = (chave) => (k) => { alterna(estado[chave], k); sincFiltros(); atualizar(); };
-        barrasPorCampo(cards.evento.corpo, linhas, (p) => p.evento || "", (dados.listas.eventos || []).slice(), togFiltro("evento"), estado, "evento");
-        // marca e modelo: "Só vidros" já filtra todo o painel (linhas), então usam linhas direto
-        barrasPorCampo(cards.marca.corpo, linhas, (p) => p.marca || "", (dados.listas.marcas || []).slice(), togFiltro("marca"), estado, "marca");
-        modeloVeiculo(cards.modelo.corpo, linhas, estado, atualizar, sincFiltros);
-        barrasPorCampo(cards.estado.corpo, linhas, (p) => p.uf || "", null, togFiltro("uf"), estado, "uf", 14);
-        barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFiltro("cidade"), estado, "cidade", 12);
-        barrasPorCampo(cards.coop.corpo, linhas, (p) => p.cooperativa || "", (dados.listas.cooperativas || []).slice(), togFiltro("cooperativa"), estado, "cooperativa");
+        // "Distribuição dos eventos": desenha só a informação escolhida no seletor (estado.distDim)
+        const corpoDist = cards.dist.corpo;
+        const dim = estado.distDim || "mes";
+        if (dim === "mes") {
+          const eixo = [...new Set(linhas.map((p) => p.competencia).filter(Boolean))].sort();
+          const conta = new Map(); for (const p of linhas) conta.set(p.competencia, (conta.get(p.competencia) || 0) + 1);
+          G.colunasMes(corpoDist, eixo, conta, (k) => [mesRotulo(k)], (k) => { alterna(estado.competencia, k); sincFiltros(); atualizar(); }, estado.competencia);
+        } else if (dim === "modelo") {
+          // "Só vidros" já filtra todo o painel (linhas), então usa linhas direto
+          modeloVeiculo(corpoDist, linhas, estado, atualizar, sincFiltros);
+        } else {
+          const d = DIM_DIST[dim];
+          barrasPorCampo(corpoDist, linhas, d.campo, d.ordem ? d.ordem(dados) : null, (k) => { alterna(estado[d.chave], k); sincFiltros(); atualizar(); }, estado, d.chave, d.limite);
+        }
         matrizStatusAgrupada(comRolagem(cards.matriz), linhasStatus);
         motivosNegativa(cards.motivos.corpo, linhas, estado, (k) => { alterna(estado.motivoNeg, k); sincFiltros(); atualizar(); });
       }

@@ -236,6 +236,15 @@ button.indicador.ativo { box-shadow: 0 0 0 2px var(--verde-600); }
         cursor: pointer; padding: 0 0 1px; white-space: nowrap; }
 .link:hover, .link:focus-visible { color: var(--tinta); border-bottom-color: var(--verde-600); outline: none; }
 
+/* cartão de distribuição: um gráfico com seletor de informação */
+.dist-cabeca { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 14px; }
+.dist-rotulo { font-size: 11px; letter-spacing: .6px; text-transform: uppercase; color: var(--mudo); }
+.dist-seletor { font: 400 13px var(--fonte); color: var(--tinta); background: var(--superficie); border: 1px solid var(--borda);
+  border-radius: 18px; padding: 6px 12px; height: 34px; min-width: 220px; cursor: pointer; }
+.dist-seletor:focus-visible { outline: 2px solid var(--verde); outline-offset: 1px; border-color: var(--verde-600); }
+.cartao.distribuicao > div { max-width: 980px; }
+.cartao.distribuicao .vazio { padding: 24px 0; }
+
 /* ----------------------------------------------------------------- gráficos SVG */
 svg.grafico { display: block; width: 100%; height: auto; overflow: visible; }
 svg.grafico text { font-family: var(--fonte); font-size: 11px; fill: var(--mudo); }
