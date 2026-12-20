@@ -522,17 +522,17 @@ footer.rodape .largura { display: flex; justify-content: space-between; gap: 16p
 footer.rodape b { color: #fff; font-weight: 600; }
 
 /* ----------------------------------------------------------------- faixa de atraso (destaque) */
-.faixa-atraso { margin-top: 14px; }
+.faixa-atraso { margin: 14px 0 24px; }
 /* texto (título, setor, chips) à esquerda e o botão centralizado à direita; os chips quebram linha sem empurrar o botão */
 .faixa-atraso .fa { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px 28px;
-  background: linear-gradient(135deg, #4d4d4d, #373435); color: #fff; border-radius: 16px; padding: 20px 26px;
+  background: linear-gradient(135deg, #4d4d4d, #373435); color: #fff; border-radius: 16px; padding: 22px 28px 24px;
   box-shadow: 0 12px 30px rgba(55, 52, 53, .28); }
 .faixa-atraso .fa-esq { display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
 .faixa-atraso .fa-esq > svg { flex: none; margin-top: 2px; }
 .faixa-atraso .fa-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .faixa-atraso .fa-txt b { font-size: 18px; font-weight: 700; line-height: 1.2; }
 .faixa-atraso .fa-txt > span { font-size: 13px; color: rgba(255, 255, 255, .92); }
-.faixa-atraso .fa-chips { display: flex; gap: 8px 8px; flex-wrap: wrap; margin-top: 12px; }
+.faixa-atraso .fa-chips { display: flex; gap: 10px 8px; flex-wrap: wrap; margin-top: 16px; }
 .faixa-atraso .fa-chip { display: inline-flex; align-items: center; gap: 7px; background: rgba(255, 255, 255, .16);
   border: 1px solid rgba(255, 255, 255, .3); color: #fff; border-radius: 50px; padding: 5px 13px; cursor: pointer; font: 500 12px var(--fonte); }
 .faixa-atraso .fa-chip:hover, .faixa-atraso .fa-chip:focus-visible { background: rgba(255, 255, 255, .28); outline: 2px solid #fff; outline-offset: 1px; }
