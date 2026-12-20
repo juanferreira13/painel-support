@@ -64,7 +64,7 @@ test('cabeçalhos duplicados usam o primeiro valor preenchido', () => {
   assert.equal(get(['', 'Rafael'], 'REGULADOR ANALISTA'), 'Rafael');
 });
 
-test('vistoria sem responsável usa regulador inequívoco do processo e preserva atribuições explícitas', async () => {
+test('vistoria usa o regulador do painel; sem nome no painel, fica o da planilha', async () => {
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const saJson = { client_email: 'teste@example.invalid', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
   const abas = {
@@ -72,7 +72,7 @@ test('vistoria sem responsável usa regulador inequívoco do processo e preserva
     REGULADORES: [['PROTOCOLO SIGA', 'REGULADOR SGA'], ['1', 'Lucas'], ['2', 'João'], ['2', 'Maria'], ['3', 'Lucas']],
     'BASE VISTORIA INICIAL': [['NUMERO', 'REGULADOR ANALISTA', 'DATA DA ANALISE'],
       ['1', '', '23/11/2026'], ['2', '', '23/11/2026'], ['3', 'Responsável explícito', '23/11/2026'],
-      ['4', '', '23/11/2026'], ['5', '', '23/11/2026']],
+      ['4', '', '23/11/2026'], ['5', 'Só na planilha', '23/11/2026']],
   };
   const original = globalThis.fetch;
   globalThis.fetch = async (url) => String(url).includes('oauth2.googleapis.com') ? { json: async () => ({ access_token: 'teste' }) } :
@@ -80,7 +80,7 @@ test('vistoria sem responsável usa regulador inequívoco do processo e preserva
   try {
     const r = await carregarTudo({ saJson, sheetSinistro: 'gerencial', sheetReguladores: 'reguladores' });
     assert.deepEqual(r.vistorias.map(v => [v.protocolo, v.pessoa]), [
-      ['1', 'Lucas'], ['2', ''], ['3', 'Responsável explícito'], ['4', 'Nome SIGA'], ['5', ''],
+      ['1', 'Lucas'], ['2', 'Maria'], ['3', 'Lucas'], ['4', ''], ['5', 'Só na planilha'],
     ]);
     assert.equal(r.processos.find(p => p.protocoloSiga === '1').responsavelVistoria, 'Lucas');
   } finally { globalThis.fetch = original; }
@@ -111,6 +111,34 @@ test('orçamentista, Rafael, nome fantasia e produção vêm das colunas nomeada
     assert.deepEqual(r.analises.map(({pessoa, data}) => ({pessoa, data})), [{pessoa:'RAFAEL', data:'2026-11-17'}]);
     assert.deepEqual(r.vistorias.map(({pessoa, data}) => ({pessoa, data})), [{pessoa:'LUIZ', data:'2026-11-18'}]);
     assert.equal(r.gerado.br, 'Não informado');
+  } finally { globalThis.fetch = original; }
+});
+
+test('análises por orçamentista usam VISTORIADOR e a data da análise; campos em branco vêm da linha do SGA', async () => {
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const saJson = { client_email: 'teste@example.invalid', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+  const cab = ['PROTOCOLO','TIPO EVENTO','NOME ASSOCIADO','ASSOCIADO CIDADE','D A T A D A A N A L I S E D O R E G U L A D O R','STATUS SGA','VISTORIADOR','ID EXTERNO','DATA EVENTO'];
+  const abas = {
+    SIGA: [['PROTOCOLO SIGA','PROTOCOLO SGA','SETOR','Cobertura','Nome'], ['2026-1','42','REGULADORES','ASSOCIADO','Maria']],
+    REGULADORES: [['PROTOCOLO SIGA','PROTOCOLO','Cobertura','Nome','REGULADOR SGA','CIDADE','DATA EVENTO'], ['2026-1','42','ASSOCIADO','Maria','','','']],
+    'SGA!A:AL': [cab,
+      ['42','ASSOCIADO','Maria','BRASILIA','17/11/2026','AUTORIZADO','LUIZ','RAFAEL','10/11/2026'],
+      ['43','ASSOCIADO','José','GAMA','18/11/2025','NEGADO','ANA','','11/11/2025'],
+      ['44','ASSOCIADO','Rita','GAMA','18/11/2025','FINALIZADO','NÃO INFORMADO','','11/11/2025'],
+      ['45','ASSOCIADO','Davi','GAMA','18/11/2025','EXCLUIR','LUIZ','RAFAEL','11/11/2025'],
+      ['46','ASSOCIADO','Caio','GAMA','29/10/2202','FINALIZADO','LUIZ','','11/11/2025'],
+      ['47','ASSOCIADO','Nina','GAMA','00/00/0000','FINALIZADO','LUIZ','','11/11/2025']],
+  };
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => String(url).includes('oauth2.googleapis.com') ? { json: async () => ({ access_token: 'teste' }) } :
+    { json: async () => ({ values: abas[decodeURIComponent(String(url).split('/values/')[1].split('?')[0])] || [] }) };
+  try {
+    const r = await carregarTudo({ saJson, sheetSinistro: 'gerencial', sheetReguladores: 'reguladores' });
+    assert.deepEqual(r.analisesOrc.map(({ pessoa, data }) => [pessoa, data]), [['LUIZ', '2026-11-17'], ['ANA', '2025-11-18'], ['', '2025-11-18']]);
+    assert.deepEqual(r.analises.map(({ pessoa, data }) => [pessoa, data]), [['RAFAEL', '2026-11-17']]);
+    const p = r.processos.find((x) => x.protocoloSiga === '2026-1');
+    assert.deepEqual([p.responsavel, p.reguladorAnalista, p.cidade, p.dataEvento], ['LUIZ', 'RAFAEL', 'BRASILIA', '2026-11-10']);
+    assert.equal(r.processos.find((x) => x.protocoloSga === '43').responsavel, 'ANA');
   } finally { globalThis.fetch = original; }
 });
 

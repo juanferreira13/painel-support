@@ -134,7 +134,7 @@
       participacao: chance(0.5) ? inteiro(0, 30) * 100 : 0,
       // colunas manuais (preenchidas pela equipe) — algumas já vêm preenchidas na demo
       analista: "", situacao: "", proxima: "", prazo: "", obs: "",
-      regularizadoPor: "", dataRegulagem: "", mesReferencia: "", statusRegulacao: "",
+      regularizadoPor: "", dataRegularizacao: "", dataRegulagem: "", mesReferencia: "", statusRegulacao: "",
       consultorTecnico: "",
     };
     return p;
@@ -226,7 +226,7 @@
     return p;
   }
 
-  const LISTAS_DEMO = { analistas: ANALISTAS, reguladores: REGULADORES, reguladoresAnalistas: REG_ANALISTAS, consultores: CONSULTORES, situacoes: SITUACOES,
+  const LISTAS_DEMO = { analistas: ANALISTAS, reguladores: REGULADORES, reguladoresAnalistas: REG_ANALISTAS, consultores: CONSULTORES, regularizadores: REGULADORES.slice(), situacoes: SITUACOES,
     concluido: CONCLUIDO, statusReg: STATUS_REG, oficinas: OFICINAS_TAB,
     marcas: VEICULOS.map((v) => v[0]), eventos: ["VIDROS", ...EVENTOS_NV], cooperativas: COOPERATIVAS,
     setores: ["ANALISTAS", "VIDROS", "REGULADORES", "CONSULTORES"] };
@@ -235,6 +235,18 @@
   // configurado (ou offline), cai para os dados de demonstração — as telas não mudam.
   let LIVE = null;          // {processos, listas, gerado} = ao vivo; false = demo; null = ainda não decidido
   let promessaFonte = null;
+  // O servidor guarda a leitura da planilha por 30s: o que acabou de ser salvo aqui vale sobre uma leitura mais antiga.
+  const recentes = new Map();   // "protocolo|campo" ou "lista" -> { valor, ate }
+  const lembrar = (chave, valor) => recentes.set(chave, { valor, ate: Date.now() + 40_000 });
+  function aplicarRecentes(live, listasAntes) {
+    for (const [k, r] of recentes) if (r.ate < Date.now()) recentes.delete(k);
+    if (recentes.size) for (const p of live.processos) for (const campo of ["dataRegulagem", "regularizadoPor", "dataRegularizacao"]) {
+      const r = recentes.get(p.protocoloSiga + "|" + campo); if (r) p[campo] = r.valor;
+    }
+    const lista = recentes.get("lista");
+    if (lista) live.listas.regularizadores = lista.valor;
+    else if (!Array.isArray(live.listas.regularizadores)) live.listas.regularizadores = (listasAntes && listasAntes.regularizadores) || [];
+  }
   function garantirFonte(atualizar = false) {
     if (!atualizar && LIVE !== null) return Promise.resolve(LIVE);
     if (promessaFonte) return promessaFonte;
@@ -244,8 +256,10 @@
         if (!r.ok) throw new Error("http " + r.status);
         const j = await r.json();
         if (!j || j.configurado === false || !Array.isArray(j.processos)) throw new Error("sem dados ao vivo");
+        const listasAntes = LIVE ? LIVE.listas : null;
         LIVE = { processos: j.processos, listas: Object.assign({}, LISTAS_DEMO, j.listas || {}), gerado: j.gerado || GS.GERADO,
-                 analises: j.analises || [], vistorias: j.vistorias || [], statusExtra: Array.isArray(j.statusExtra) ? j.statusExtra : [] };
+                 analises: j.analises || [], analisesOrc: j.analisesOrc || [], vistorias: j.vistorias || [], regularizacoes: j.regularizacoes || [], statusExtra: Array.isArray(j.statusExtra) ? j.statusExtra : [] };
+        aplicarRecentes(LIVE, listasAntes);
         GS.PAPEL = j.papel || null;
         GS.PERMITIDOS = Array.isArray(j.permitidos) && j.permitidos.length ? j.permitidos : null;
         GS.FONTE = j.fonte || { tipo: "sheets", rotulo: "Dados ao vivo (Sheets)", live: true };
@@ -311,7 +325,7 @@
         if (hist && hist.length) { processos.push(...hist); statusExtra = []; historico = true; }
       }
       return { chave, processos, statusExtra, historico, baseSga, gerado: GS.GERADO, fonte: GS.FONTE, listas: GS.DB.listas,
-               analises: live ? live.analises : [], vistorias: live ? live.vistorias : [] };
+               analises: live ? live.analises : [], analisesOrc: live ? live.analisesOrc : [], vistorias: live ? live.vistorias : [], regularizacoes: live ? live.regularizacoes : [] };
     },
     // Grava o preenchimento. Ao vivo: POST /api/salvar (grava a Data da Vistoria
     // Inicial no Sheets). Demo: só o overlay local. Sempre reflete no overlay.
@@ -322,6 +336,7 @@
           const j = await resp.json().catch(() => ({}));
           if (!resp.ok) return { ok: false, total: registros.length, erro: (j && j.erro) || ("http " + resp.status) };
           for (const r of registros) {
+            lembrar(r.protocolo + "|" + r.campo, r.valor);
             for (const p of LIVE.processos) if (p.protocoloSiga === r.protocolo) p[r.campo] = r.valor;
           }
           return { ok: true, total: registros.length, sheets: j };
@@ -334,10 +349,31 @@
       try { localStorage.setItem(CHAVE_VALORES, JSON.stringify(o)); } catch (_) {}
       return { ok: true, total: registros.length };
     },
+    // Muda a lista de nomes do "Regularizado por": { adicionar, excluir, renomear: [{ de, para }] }.
+    async salvarLista(mudancas) {
+      const listas = GS.DB.listas;
+      if (!LIVE) {
+        const troca = new Map((mudancas.renomear || []).map((r) => [r.de, r.para]));
+        listas.regularizadores = [...new Set(listas.regularizadores.filter((n) => !(mudancas.excluir || []).includes(n)).map((n) => troca.get(n) || n).concat(mudancas.adicionar || []))].sort();
+        return { ok: true, lista: listas.regularizadores };
+      }
+      try {
+        const resp = await fetch("/api/salvar", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lista: mudancas }) });
+        const j = await resp.json().catch(() => ({}));
+        if (!resp.ok || !Array.isArray(j.lista)) return { ok: false, erro: (j && j.erro) || ("http " + resp.status) };
+        lembrar("lista", j.lista);
+        GS.DB.listas.regularizadores = j.lista;
+        return { ok: true, lista: j.lista };
+      } catch (e) {
+        return { ok: false, erro: String((e && e.message) || e) };
+      }
+    },
     // Resumo para o hero. Chame depois de garantir() (o início aguarda a fonte).
     resumo() {
       const overlay = LIVE ? {} : lerOverlay();
-      const lista = (LIVE ? LIVE.processos : BASE).map((p) => aplicarOverlay(Object.assign({}, p), overlay));
+      // EXCLUIR (status SGA) fica fora de todos os números do painel
+      const lista = (LIVE ? LIVE.processos : BASE).map((p) => aplicarOverlay(Object.assign({}, p), overlay))
+        .filter((p) => String(p.statusSga || "").trim().toUpperCase() !== "EXCLUIR");
       const total = lista.length;
       const porSetor = { analistas: lista.filter(GRUPOS.analistas).length, reguladores: lista.filter(GRUPOS.reguladores).length, consultores: lista.filter(GRUPOS.consultores).length };
       const aPreencher = LIVE ? 0 : lista.filter((p) => GRUPOS.analistas(p) || GRUPOS.consultores(p)).filter((p) => !GS.norm(p.situacao)).length;

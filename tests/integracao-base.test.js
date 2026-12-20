@@ -111,7 +111,7 @@ test('colunas EVENTO / VEÍCULO SIGA completam o processo e trazem quem está se
   const ana = r.processos.find((p) => p.protocoloSiga === '2025-1');
   assert.equal(ana.evento, 'SINISTRO GRAVE');
   assert.equal(ana.veiculo, 'GOL CITY 1.0');
-  assert.equal(ana.responsavel, '');
+  assert.equal(ana.responsavel, 'Vistoriador 1');   // VISTORIADOR do SGA, nunca o Responsável do SIGA
   assert.equal(ana.analista, 'Analista 1');   // filtro Analista = ANALISTA RESPONSAVEL do SGA
   const eva = r.processos.find((p) => p.protocoloSiga === '2025-8');
   assert.equal(eva.setor, 'SEM TAREFA');

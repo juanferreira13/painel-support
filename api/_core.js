@@ -8,6 +8,29 @@
  * ------------------------------------------------------------------------- */
 import crypto from "node:crypto";
 
+/* ----------------------------------------------------------- leitura com limite de espera */
+// De vez em quando uma leitura do Google fica parada, e a tela esperava junto em "Carregando…". Sem resposta em
+// `reforco` ms (ou se a conexão cair), pede de novo e usa a que chegar primeiro: a primeira continua valendo, porque
+// lenta não é o mesmo que travada. Em `limite` ms desiste. Os tempos padrão, somados aos do token, cabem no
+// maxDuration das rotas (30 s). Só para ler (e para o token): repetir uma gravação poderia duplicar linha.
+export async function lerJson(url, opcoes = {}, { reforco = 6000, limite = 18_000 } = {}) {
+  const corte = new AbortController();
+  let repetiu = false, tReforco, tLimite;
+  const pedir = async () => (await fetch(url, { ...opcoes, signal: corte.signal })).json();
+  const primeira = pedir();
+  const segunda = new Promise((ok, erro) => {
+    const repetir = () => { if (repetiu) return; repetiu = true; clearTimeout(tReforco); pedir().then(ok, erro); };
+    tReforco = setTimeout(repetir, reforco);
+    primeira.catch(repetir);
+  });
+  const prazo = new Promise((_, erro) => { tLimite = setTimeout(() => erro(new Error("o Google demorou demais para responder")), limite); });
+  try { return await Promise.race([Promise.any([primeira, segunda]), prazo]); }
+  catch (e) {
+    const causa = e instanceof AggregateError ? new Error("sem resposta do Google: " + (e.errors[0] && e.errors[0].message || e.errors[0])) : e;
+    throw Object.assign(causa, { semResposta: true });
+  } finally { repetiu = true; clearTimeout(tReforco); clearTimeout(tLimite); corte.abort(); }
+}
+
 /* ----------------------------------------------------------- auth (JWT RS256 -> access token) */
 const b64url = (b) => Buffer.from(b).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
@@ -23,21 +46,19 @@ export async function obterToken(saJson, escopo) {
   }));
   const assinado = `${head}.${claim}`;
   const sig = crypto.createSign("RSA-SHA256").update(assinado).sign(sa.private_key);
-  const res = await fetch("https://oauth2.googleapis.com/token", {
+  const j = await lerJson("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${assinado}.${b64url(sig)}` }),
-  });
-  const j = await res.json();
+  }, { reforco: 3000, limite: 8000 });
   if (!j.access_token) throw new Error("falha na autenticação com o Google: " + (j.error_description || j.error || "sem token"));
   return j.access_token;
 }
 
-async function lerAba(token, sheetId, aba) {
+export async function lerAba(token, sheetId, aba) {
   const rng = encodeURIComponent(`${aba}`);
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${rng}?valueRenderOption=FORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`;
-  const res = await fetch(url, { headers: { authorization: "Bearer " + token } });
-  const j = await res.json();
+  const j = await lerJson(url, { headers: { authorization: "Bearer " + token } });
   if (j.error) throw new Error(`erro ao ler "${aba}" (${sheetId}): ${j.error.status} ${j.error.message}`);
   return j.values || [];
 }
@@ -130,7 +151,7 @@ function diasEntreIso(aIso, bIso) {
 const hojeIso = () => new Date().toISOString().slice(0, 10);
 // dia de hoje no Brasil: "Dias em aberto" é contado em dias do calendário de São Paulo (como o relatório do SIGA),
 // sem virar o dia às 21h, quando o UTC já está no dia seguinte
-const hojeSaoPaulo = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+export const hojeSaoPaulo = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 
 /* índice de cabeçalho: nome normalizado -> coluna. getter por lista de nomes (primeiro que casar). */
 export function indexador(cabecalho) {
@@ -565,8 +586,7 @@ async function modificadoEmDrive(saJson, sheetId) {
   try {
     const t = await obterToken(saJson, "https://www.googleapis.com/auth/drive.metadata.readonly");
     const url = `https://www.googleapis.com/drive/v3/files/${sheetId}?fields=modifiedTime&supportsAllDrives=true`;
-    const r = await fetch(url, { headers: { authorization: "Bearer " + t } });
-    const j = await r.json();
+    const j = await lerJson(url, { headers: { authorization: "Bearer " + t } });
     return j && j.modifiedTime ? j.modifiedTime : "";
   } catch (_) { return ""; }
 }
@@ -595,6 +615,7 @@ export function impressaoDados(sga, integracao) {
 const isoBrasilia = (d) => new Date(d.valueOf() - 3 * 3600e3).toISOString().slice(0, 19) + "-03:00";
 async function horaDadosSgaIntegracao({ saJson, sheetSinistro, atualizacao, sga, integracao, modificadoDrive }) {
   if (!(sga.length > 1 && integracao.length > 1)) return "";   // leitura incompleta (integrador gravando?): não mexe
+  if (!atualizacao.length) return "";   // não deu para ler a aba: gravar agora cairia em cima da linha 1
   const imp = impressaoDados(sga, integracao);
   const i = atualizacao.findIndex((l) => norm(l && l[0]) === norm(LINHA_CONTROLE));
   const hora = i >= 0 ? trim(atualizacao[i][1]) : "", salva = i >= 0 ? trim(atualizacao[i][2]) : "";
@@ -619,18 +640,22 @@ export async function carregarTudo(cfg) {
   const { saJson, sheetSinistro, sheetReguladores, sheetConsultores } = cfg;
   const token = await obterToken(saJson);
 
+  // Aba que o Google recusou (não existe, por exemplo) segue vazia. Já a que não respondeu interrompe a carga: a tela
+  // mantém os últimos dados, em vez de mostrar zeros como se fossem de verdade.
+  const vazia = (e) => { if (e && e.semResposta) throw e; return []; };
   // Lê as abas necessárias EM PARALELO (corta a latência e evita timeout da função na Vercel).
-  const [baseAna, baseVis, reg, ofiAba, sgaCompleta, atualizacao, consultores, integracao, tarefas, modificadoDrive] = await Promise.all([
-    lerAba(token, sheetSinistro, "BASE REGULADOR ANALISTA").catch(() => []),
-    lerAba(token, sheetSinistro, "BASE VISTORIA INICIAL").catch(() => []),
-    sheetReguladores ? lerAba(token, sheetReguladores, "REGULADORES").catch(() => []) : Promise.resolve([]),
-    lerAba(token, sheetSinistro, "OFICINAS").catch(() => []),
+  const [baseAna, baseVis, reg, ofiAba, sgaCompleta, atualizacao, consultores, integracao, tarefas, modificadoDrive, regularizadores] = await Promise.all([
+    lerAba(token, sheetSinistro, "BASE REGULADOR ANALISTA").catch(vazia),
+    lerAba(token, sheetSinistro, "BASE VISTORIA INICIAL").catch(vazia),
+    sheetReguladores ? lerAba(token, sheetReguladores, "REGULADORES").catch(vazia) : Promise.resolve([]),
+    lerAba(token, sheetSinistro, "OFICINAS").catch(vazia),
     lerAba(token, sheetSinistro, "SGA!A:AL"),
-    lerAba(token, sheetSinistro, "_ATUALIZACAO_INTEGRADOR!A1:C20").catch(() => []),
+    lerAba(token, sheetSinistro, "_ATUALIZACAO_INTEGRADOR!A1:C20").catch(vazia),
     sheetConsultores ? lerAba(token, sheetConsultores, "CONSULTORES TEC.") : Promise.resolve([]),
-    lerAba(token, sheetSinistro, "INTEGRAÇÃO!A:AF").catch(() => []),
-    lerAba(token, sheetSinistro, "TAREFAS!A:C").catch(() => []),
+    lerAba(token, sheetSinistro, "INTEGRAÇÃO!A:AF").catch(vazia),
+    lerAba(token, sheetSinistro, "TAREFAS!A:C").catch(vazia),
     modificadoEmDrive(saJson, sheetSinistro),
+    lerListaRegularizado(token, cfg).then((l) => l.nomes).catch(() => null),   // null = não deu para ler agora (a tela mantém a lista anterior)
   ]);
 
   // SGA A:AF = colunas que o Integrador grava (todo o painel usa só elas). AH:AL são colunas auxiliares da
@@ -671,16 +696,21 @@ export async function carregarTudo(cfg) {
     } }
   const analistaDe = (p) => baseAnalista.get(norm(p.protocoloSiga)) || "";
 
-  // BASE VISTORIA INICIAL (NUMERO = PROTOCOLO SIGA -> DATA DA ANALISE): data da vistoria inicial
-  const baseVistoria = new Map(), baseVistoriaPessoa = new Map(), vistorias = [];
+  // BASE VISTORIA INICIAL (NUMERO = PROTOCOLO SIGA): data da vistoria inicial, regulador, e quem regularizou a
+  // pendência na regulação e quando
+  const baseVistoria = new Map(), baseVistoriaPessoa = new Map(), baseRegularizado = new Map(), baseDataRegularizacao = new Map(), vistorias = [], regularizacoes = [];
   { const getV = indexador(baseVis[0] || []);
     for (const linha of baseVis.slice(1)) {
-      const num = norm(getV(linha, "NUMERO", "PROTOCOLO SIGA", "PROTOCOLO"));
-      const dt = paraIso(getV(linha, "DATA DA ANALISE", "DATA DA REGULAGEM", "DATA"));
-      if (num && dt) baseVistoria.set(num, dt);
-      const pessoa = trim(getV(linha, "REGULADOR ANALISTA", "REGULADOR", "RESPONSAVEL"));
-      if (num && pessoa) baseVistoriaPessoa.set(num, pessoa);
-      if (num && dt) vistorias.push({ protocolo: num, pessoa, data: dt });
+      const num = norm(getV(linha, ...COLS_VISTORIA.numero));
+      if (!num) continue;
+      const dt = paraIso(getV(linha, ...COLS_VISTORIA.data)), pessoa = trim(getV(linha, ...COLS_VISTORIA.pessoa));
+      const regularizou = trim(getV(linha, ...COLS_VISTORIA.regularizado)), dtReg = paraIso(getV(linha, ...COLS_VISTORIA.dataRegularizacao));
+      if (dt) baseVistoria.set(num, dt);
+      if (pessoa) baseVistoriaPessoa.set(num, pessoa);
+      if (regularizou) baseRegularizado.set(num, regularizou);
+      if (dtReg) baseDataRegularizacao.set(num, dtReg);
+      if (dt) vistorias.push({ protocolo: num, pessoa, data: dt });
+      if (dtReg && regularizou) regularizacoes.push({ protocolo: num, pessoa: regularizou, data: dtReg });
     } }
   const vistoriaDe = (p) => baseVistoria.get(norm(p.protocoloSiga)) || "";
 
@@ -694,29 +724,6 @@ export async function carregarTudo(cfg) {
     if (p.protocoloSiga && t) orcSgaColT.set(norm(p.protocoloSiga), t);
     return p;
   }).filter((p) => p.protocoloSiga);
-
-  // Quando a data foi lançada sem responsável, usa o regulador do processo.
-  // Só preenche se houver um único nome inequívoco; não substitui o nome
-  // informado na base de vistoria nem grava o valor presumido na planilha.
-  const candidatosReg = new Map(), candidatosSiga = new Map();
-  function incluirCandidato(mapa, protocolo, nome) {
-    const k = norm(protocolo), pessoa = nomeValido(nome);
-    if (!k || !pessoa) return;
-    const nomes = mapa.get(k) || new Map();
-    nomes.set(norm(pessoa), pessoa); mapa.set(k, nomes);
-  }
-  for (const linha of reg.slice(1)) {
-    incluirCandidato(candidatosReg, getReg(linha, 'PROTOCOLO SIGA', 'NUMERO'), getReg(linha, 'REGULADOR SGA'));
-  }
-  for (const p of gerais) incluirCandidato(candidatosSiga, p.protocoloSiga, p.regulador);
-  for (const vistoria of vistorias) {
-    if (vistoria.pessoa) continue;
-    const nomes = candidatosReg.get(vistoria.protocolo) || candidatosSiga.get(vistoria.protocolo);
-    if (nomes && nomes.size === 1) {
-      vistoria.pessoa = nomes.values().next().value;
-      if (!baseVistoriaPessoa.has(vistoria.protocolo)) baseVistoriaPessoa.set(vistoria.protocolo, vistoria.pessoa);
-    }
-  }
 
   // protocolo SIGA -> processo da aba SIGA: traz "Regulador"/AM (= orçamentista),
   // Tarefa (etapa), datas e dias em atraso — campos que a aba REGULADORES pode não ter
@@ -736,7 +743,6 @@ export async function carregarTudo(cfg) {
     if (p._vistoriaAnalistas) {
       p.responsavel = limpo(orcSgaColT.get(norm(p.protocoloSiga)) || '') || limpo(p.regulador);
       p.dataRegulagem = vistoriaDe(p);
-      p.responsavelVistoria = baseVistoriaPessoa.get(norm(p.protocoloSiga)) || '';
     }
     // regulador analista pela BASE (NUMERO -> analista): preenche sempre (resolve coluna duplicada/vazia)
     if (!p.reguladorAnalista) p.reguladorAnalista = analistaDe(p);
@@ -763,11 +769,10 @@ export async function carregarTudo(cfg) {
         if (!trim(p.diasUteisAutorizado)) p.diasUteisAutorizado = base.diasUteisAutorizado;
       }
       if (!p.dataRegulagem) p.dataRegulagem = vistoriaDe(p);
-      p.responsavelVistoria = baseVistoriaPessoa.get(norm(p.protocoloSiga)) || '';
     }
   }
   // Reúne dados de cada item SGA pela chave composta, sem misturar associado e terceiro.
-  const getSga = indexador(sga[0] || []), itensSga = new Map(), analisesSga = [], terceirosPorProtocolo = new Map();
+  const getSga = indexador(sga[0] || []), itensSga = new Map(), analisesSga = [], analisesOrc = [], hojeBr = hojeSaoPaulo(), terceirosPorProtocolo = new Map();
   const colDataAnalise = (sga[0] || []).findIndex((v) => norm(v).replace(/[^A-Z0-9]/g, '') === 'DATADAANALISEDOREGULADOR');
   const colDataAutoriz = (sga[0] || []).findIndex((v) => norm(v).replace(/[^A-Z0-9]/g, '') === 'DATADAAUTORIZACAO');
   for (const linha of sga.slice(1)) {
@@ -776,7 +781,11 @@ export async function carregarTudo(cfg) {
     if (k) { const a = itensSga.get(k) || []; a.push(linha); itensSga.set(k, a); }
     const pessoa = nomeValido(g('ID EXTERNO'));
     const data = colDataAnalise >= 0 ? paraIso(linha[colDataAnalise]) : '';
-    if (k && pessoa && data) analisesSga.push({ protocolo: k, pessoa, data });
+    const conta = k && data && norm(g('STATUS SGA', 'SITUACAO EVENTO', 'SITUAÇÃO EVENTO')) !== 'EXCLUIR';   // EXCLUIR não entra em nenhum número
+    if (conta && pessoa) analisesSga.push({ protocolo: k, pessoa, data });
+    // mesma data (coluna L), pelo regulador orçamentista = VISTORIADOR (coluna T); sem nome -> "Não informado" no card.
+    // Data depois de hoje é erro de digitação no SGA e fica de fora.
+    if (conta && data <= hojeBr) analisesOrc.push({ protocolo: k, pessoa: limpo(g('VISTORIADOR')), data });
     // nome do terceiro por protocolo (coluna NOME TERCEIRO do SGA) p/ busca e lista
     const protTerc = norm(g('PROTOCOLO')), nomeTerc = trim(g('NOME TERCEIRO'));
     if (protTerc && nomeTerc) { const s = terceirosPorProtocolo.get(protTerc) || new Set(); s.add(nomeTerc); terceirosPorProtocolo.set(protTerc, s); }
@@ -971,7 +980,8 @@ export async function carregarTudo(cfg) {
       // difere — então não conta como divergência de oficina no painel.
       if (!trim(p.oficinaSga) && candidatas[0].oficina) { p.oficinaSga = candidatas[0].oficina; p._oficinaSgaCadastro = true; }
       const chave = doc(p.cnpj) + '|' + (p.protocoloSiga || p.protocoloSga);
-      if (!contados.has(chave)) { contados.add(chave); candidatas[0].quantidade = (candidatas[0].quantidade || 0) + 1; }
+      // "Processos vinculados" da página Oficinas: EXCLUIR (status SGA) não conta
+      if (norm(p.statusSga) !== "EXCLUIR" && !contados.has(chave)) { contados.add(chave); candidatas[0].quantidade = (candidatas[0].quantidade || 0) + 1; }
     } else if (doc(p.cnpj)) p.consultorTecnico = "";
   }
   marcarDuplicadosConsultores(processos);
@@ -997,6 +1007,14 @@ export async function carregarTudo(cfg) {
   for (const p of processos) {
     const i = (linhasSgaPorChave.get(chaveProcesso(p.protocoloSga, p.cobertura, p.nome)) || [])[0];
     p.competencia = (i ? competenciaDaLinha(i) : "") || (p.dataComunicado ? p.dataComunicado.slice(0, 7) : "");
+    if (!i) continue;
+    // Campo em branco no processo: completa com a linha dele no SGA. A aba REGULADORES não traz DATA EVENTO nem
+    // CIDADE, e os processos dos outros setores e os negados do SGA chegavam sem orçamentista e sem regulador analista.
+    const g = (...n) => getSga(sga[i], ...n);
+    if (!p.dataEvento) p.dataEvento = paraIso(g("DATA EVENTO"));
+    if (!trim(p.cidade)) p.cidade = trim(g("ASSOCIADO CIDADE"));
+    if (!trim(p.responsavel)) p.responsavel = limpo(g("VISTORIADOR"));
+    if (!trim(p.reguladorAnalista)) p.reguladorAnalista = nomeValido(g("ID EXTERNO"));
   }
 
   // Visão Sinistro = a aba SGA inteira: 1 item por linha, como o relatório do SGA. As linhas que já são processo
@@ -1057,6 +1075,31 @@ export async function carregarTudo(cfg) {
       });
     }
   }
+  // Vistoria inicial e "Regularizado por" aparecem em qualquer processo que esteja na base, mesmo depois que ele muda
+  // de tarefa ou de setor (em branco, alguém poderia preencher por cima do que já está na planilha).
+  for (const p of processos) {
+    if (!p.dataRegulagem) p.dataRegulagem = vistoriaDe(p);
+    p.regularizadoPor = baseRegularizado.get(norm(p.protocoloSiga)) || "";
+    p.dataRegularizacao = baseDataRegularizacao.get(norm(p.protocoloSiga)) || "";
+  }
+  // A coluna REGULADOR ANALISTA da base acompanha o "Reg. orçamentista" do painel: se estiver diferente ou em branco,
+  // vale o painel e a planilha é corrigida. Sem nome no painel (ou com mais de um), a planilha fica como está.
+  const orcamentistaDe = new Map();
+  for (const grupo of [processos.filter((p) => p.setor === "REGULADORES" || p._vistoriaAnalistas), processos, historicoSga]) {
+    const nomes = new Map();
+    for (const p of grupo) {
+      const k = norm(p.protocoloSiga), nome = nomeValido(p.responsavel);
+      if (!k || !nome || orcamentistaDe.has(k)) continue;
+      if (!nomes.has(k)) nomes.set(k, new Map());
+      nomes.get(k).set(norm(nome), nome);
+    }
+    for (const [k, n] of nomes) orcamentistaDe.set(k, n.size === 1 ? [...n.values()][0] : "");
+  }
+  for (const v of vistorias) v.pessoa = orcamentistaDe.get(v.protocolo) || v.pessoa;
+  for (const p of processos) { const k = norm(p.protocoloSiga); if (baseVistoria.has(k) || baseVistoriaPessoa.has(k)) p.responsavelVistoria = orcamentistaDe.get(k) || baseVistoriaPessoa.get(k) || ""; }
+  if (reg.length > 1 && sga.length > 1) {   // leitura incompleta (integrador gravando?): não mexe
+    await corrigirReguladores(cfg, baseVis, orcamentistaDe).catch((e) => console.error("BASE VISTORIA INICIAL, coluna do regulador:", e && e.message));
+  }
   const listas = {
     analistas: distintos(processos, "analista", (p) => ehAnalista(p) && !p._analistasSGA),
     reguladores: distintos(processos, "responsavel", (p) => p.setor === "REGULADORES"),
@@ -1067,6 +1110,7 @@ export async function carregarTudo(cfg) {
     cooperativas: distintos(processos, "cooperativa"),
     situacoes: [], concluido: "Concluído",
     statusReg: ["Em regulação", "Regularizado", "Negado"],
+    regularizadores,
     oficinas,
     setores: setoresReais.length ? setoresReais : ["ANALISTAS", "VIDROS", "REGULADORES", "CONSULTORES"],
   };
@@ -1081,7 +1125,7 @@ export async function carregarTudo(cfg) {
     ? { iso: dataRegistro.toISOString(), br: dataRegistro.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) }
     : { iso: '', br: 'Não informado' };
   return { processos, listas, gerado, ultimoRegistro: ultimoRegistro(sga, integracao),
-    analises: analisesSga.length ? analisesSga : analises, vistorias, baseProcessos, statusExtra, historicoSga };
+    analises: analisesSga.length ? analisesSga : analises, analisesOrc, vistorias, regularizacoes, baseProcessos, statusExtra, historicoSga };
 }
 
 /** Histórico do Sinistro em colunas: { campos, linhas, padrao } (cada linha = valores na ordem de campos).
@@ -1096,38 +1140,70 @@ export function historicoEmColunas(itens) {
   return { campos: CAMPOS_HISTORICO, padrao, linhas: (itens || []).map((p) => CAMPOS_HISTORICO.map((c) => (p[c] == null ? "" : p[c]))) };
 }
 
-/* ----------------------------------------------------------- gravação (Fase 2): Data da Vistoria Inicial */
-// writes = [{ protocolo (SIGA), dataIso }]. Grava na aba BASE VISTORIA INICIAL do gerencial
-// (coluna DATA DA ANALISE), casando por NUMERO = PROTOCOLO SIGA. Atualiza a linha ou cria uma nova.
+/* ----------------------------------------------------------- gravação na BASE VISTORIA INICIAL */
+const ABA_VISTORIA = "BASE VISTORIA INICIAL";
+const COLS_VISTORIA = {   // títulos aceitos em cada coluna (o primeiro é o usado quando a coluna precisa ser criada)
+  numero: ["NUMERO", "PROTOCOLO SIGA", "PROTOCOLO"],
+  pessoa: ["REGULADOR ANALISTA", "REGULADOR", "RESPONSAVEL"],
+  data: ["DATA DA ANALISE", "DATA DA REGULAGEM", "DATA"],
+  regularizado: ["REGULARIZADO POR"],
+  dataRegularizacao: ["DATA DA REGULARIZAÇÃO", "DATA DA REGULARIZACAO"],
+};
+const celulaVistoria = (col, linha) => `'${ABA_VISTORIA}'!${colLetra(col)}${linha}`;
+const ESCOPO_ESCRITA = "https://www.googleapis.com/auth/spreadsheets";
+
+/** Grava `nomes` (protocolo -> regulador) na coluna REGULADOR ANALISTA, só nas linhas diferentes. Relê a aba logo antes
+ *  de gravar, porque alguém pode ter reordenado as linhas desde a primeira leitura. */
+async function corrigirReguladores({ saJson, sheetSinistro }, lida, nomes) {
+  const diferentes = (tabela) => {
+    const header = tabela[0] || [], colNum = acharCol(header, COLS_VISTORIA.numero), col = acharCol(header, COLS_VISTORIA.pessoa);
+    if (colNum < 0 || col < 0) return [];
+    return tabela.flatMap((l, i) => { const nome = i && l ? nomes.get(norm(l[colNum])) : ""; return nome && norm(l[col]) !== norm(nome) ? [{ range: celulaVistoria(col, i + 1), values: [[nome]] }] : []; });
+  };
+  if (!diferentes(lida).length) return;
+  const token = await obterToken(saJson, ESCOPO_ESCRITA);
+  const data = diferentes(await lerAba(token, sheetSinistro, ABA_VISTORIA));
+  if (!data.length) return;
+  const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetSinistro}/values:batchUpdate`, {
+    method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify({ valueInputOption: "RAW", data }),
+  });
+  const j = await r.json(); if (j.error) throw new Error(j.error.message);
+}
+
+// writes = [{ protocolo (SIGA), dataIso, responsavel, regularizadoPor, dataRegularizacao }]: só os campos que vierem são
+// gravados, casando por NUMERO = PROTOCOLO SIGA. Atualiza a linha ou cria uma nova.
 export async function salvarVistoria(cfg, writes, opts = {}) {
   const { saJson, sheetSinistro } = cfg;
-  const ABA = "BASE VISTORIA INICIAL";
   if (!Array.isArray(writes) || !writes.length) return { ok: true, atualizados: 0, criados: 0 };
   // dry-run usa escopo de leitura (não grava); real usa escopo de escrita
-  const token = await obterToken(saJson, opts.dryRun ? undefined : "https://www.googleapis.com/auth/spreadsheets");
-  const tabela = await lerAba(token, sheetSinistro, ABA);
+  const token = await obterToken(saJson, opts.dryRun ? undefined : ESCOPO_ESCRITA);
+  const tabela = await lerAba(token, sheetSinistro, ABA_VISTORIA);
   const header = tabela[0] && tabela[0].length ? tabela[0] : ["NUMERO", "REGULADOR ANALISTA", "DATA DA ANALISE"];
-  const colNum = acharCol(header, ["NUMERO", "PROTOCOLO SIGA", "PROTOCOLO"]);
-  const colData = acharCol(header, ["DATA DA ANALISE", "DATA DA REGULAGEM", "DATA"]);
-  const colResponsavel = acharCol(header, ["REGULADOR ANALISTA", "REGULADOR", "RESPONSAVEL"]);
+  const colNum = acharCol(header, COLS_VISTORIA.numero), colData = acharCol(header, COLS_VISTORIA.data), colResponsavel = acharCol(header, COLS_VISTORIA.pessoa);
   if (colNum < 0 || colData < 0 || colResponsavel < 0) throw new Error('A base de vistoria não tem as colunas de número, data e responsável esperadas.');
   const linhaDe = new Map();
   for (let i = 1; i < tabela.length; i++) { const n = norm((tabela[i] || [])[colNum]); if (n && !linhaDe.has(n)) linhaDe.set(n, i + 1); }
-  const q = (aba) => "'" + aba.replace(/'/g, "''") + "'";
   const dataColLetra = colLetra(colData);
 
   const updates = [], novos = [];
+  // colunas da regularização: na primeira gravação, o título entra na primeira coluna livre da aba
+  let largura = Math.max(header.length, ...tabela.map((l) => (l || []).length));
+  const colunaOuNova = (titulos, campo) => {
+    let c = acharCol(header, titulos);
+    if (c < 0 && writes.some((w) => w[campo] != null)) { c = largura++; updates.push({ range: celulaVistoria(c, 1), values: [[titulos[0]]] }); }
+    return c;
+  };
+  const colRegularizado = colunaOuNova(COLS_VISTORIA.regularizado, "regularizadoPor"), colDataReg = colunaOuNova(COLS_VISTORIA.dataRegularizacao, "dataRegularizacao");
   for (const w of writes) {
     const prot = trim(w.protocolo); if (!prot) continue;
-    const br = w.dataIso == null ? null : isoParaBr(w.dataIso);
+    const valores = [[colData, w.dataIso, isoParaBr], [colResponsavel, w.responsavel, trim], [colRegularizado, w.regularizadoPor, trim], [colDataReg, w.dataRegularizacao, isoParaBr]]
+      .filter(([, v]) => v != null).map(([c, v, formato]) => [c, formato(v)]);
     const row = linhaDe.get(norm(prot));
-    if (row) {
-      if (br != null) updates.push({ range: `${q(ABA)}!${dataColLetra}${row}`, values: [[br]] });
-      if (w.responsavel != null) updates.push({ range: `${q(ABA)}!${colLetra(colResponsavel)}${row}`, values: [[trim(w.responsavel)]] });
-    } else {
-      const nova = new Array(header.length).fill(""); nova[colNum] = prot;
-      if (br != null) nova[colData] = br;
-      if (w.responsavel != null) nova[colResponsavel] = trim(w.responsavel);
+    if (row) for (const [c, v] of valores) updates.push({ range: celulaVistoria(c, row), values: [[v]] });
+    else {
+      const nova = new Array(largura).fill(""); nova[colNum] = prot;
+      for (const [c, v] of valores) nova[c] = v;
       novos.push(nova);
     }
   }
@@ -1143,13 +1219,58 @@ export async function salvarVistoria(cfg, writes, opts = {}) {
     const j = await r.json(); if (j.error) throw new Error("gravação (update): " + j.error.message);
   }
   if (novos.length) {
-    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetSinistro}/values/${encodeURIComponent(ABA)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, {
+    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetSinistro}/values/${encodeURIComponent(ABA_VISTORIA)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, {
       method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
       body: JSON.stringify({ values: novos }),
     });
     const j = await r.json(); if (j.error) throw new Error("gravação (append): " + j.error.message);
   }
   return { ok: true, atualizados: updates.length, criados: novos.length };
+}
+
+/* ----------------------------------------------------------- lista de nomes do "Regularizado por" */
+// Fica na aba LISTA REGULARIZADO POR do gerencial (coluna A), criada na primeira gravação. Enquanto ela não
+// existe, valem os nomes do HISTÓRICO REGULARIZAÇÕES (planilha dos reguladores) dos últimos 3 meses.
+export const ABA_LISTA_REGULARIZADO = "LISTA REGULARIZADO POR";
+const listaDeNomes = (nomes) => [...new Set(nomes.map(norm).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+/** Nome aceito na lista, em maiúsculas; "" se não servir (começa por letra, então nunca vira fórmula na planilha). */
+export const nomeDeLista = (v) => { const s = norm(v); return /^\p{L}[\p{L}\p{M}\p{N} .'’()-]{1,79}$/u.test(s) ? s : ""; };
+
+async function lerListaRegularizado(token, { sheetSinistro, sheetReguladores }) {
+  try {
+    const linhas = await lerAba(token, sheetSinistro, ABA_LISTA_REGULARIZADO);
+    return { existe: true, linhas: linhas.length, nomes: listaDeNomes(linhas.slice(1).map((l) => l && l[0])) };
+  } catch (e) {
+    if (!/Unable to parse range/i.test(String(e && e.message))) throw e;   // só segue quando a aba ainda não existe
+  }
+  const historico = sheetReguladores ? await lerAba(token, sheetReguladores, "HISTÓRICO REGULARIZAÇÕES") : [];
+  const get = indexador(historico[0] || []), desde = new Date(hojeSaoPaulo() + "T12:00:00Z");
+  desde.setUTCMonth(desde.getUTCMonth() - 3);
+  const corte = desde.toISOString().slice(0, 10);
+  const nomes = historico.slice(1).filter((l) => paraIso(get(l, "DATA DA REGULARIZAÇÃO")) >= corte).map((l) => nomeDeLista(get(l, "REGULARIZADO POR")));
+  return { existe: false, linhas: 0, nomes: listaDeNomes(nomes) };
+}
+
+/** Aplica { adicionar, excluir, renomear: [{ de, para }] } sobre a lista que está na planilha agora (assim duas pessoas
+ *  editando ao mesmo tempo não apagam a mudança uma da outra) e devolve a lista final. Sem mudanças, só garante a aba. */
+export async function salvarListaRegularizado(cfg, { adicionar = [], excluir = [], renomear = [] } = {}) {
+  const token = await obterToken(cfg.saJson, "https://www.googleapis.com/auth/spreadsheets");
+  const atual = await lerListaRegularizado(token, cfg);
+  const fora = new Set(excluir.map(norm)), troca = new Map(renomear.map((r) => [norm(r.de), nomeDeLista(r.para)]));
+  const nomes = listaDeNomes([...atual.nomes.filter((n) => !fora.has(n)).map((n) => troca.get(n) || n), ...adicionar.map(nomeDeLista)]);
+  if (atual.existe && nomes.join("\n") === atual.nomes.join("\n")) return nomes;
+  const api = `https://sheets.googleapis.com/v4/spreadsheets/${cfg.sheetSinistro}`;
+  const enviar = async (url, method, corpo) => (await fetch(url, { method, headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(corpo) })).json();
+  if (!atual.existe) {
+    const j = await enviar(`${api}:batchUpdate`, "POST", { requests: [{ addSheet: { properties: { title: ABA_LISTA_REGULARIZADO } } }] });
+    if (j.error && !/already exists/i.test(j.error.message)) throw new Error("criação da lista: " + j.error.message);
+  }
+  // grava a coluna inteira de uma vez; as linhas que sobraram da lista anterior ficam em branco
+  const valores = [["REGULARIZADO POR"], ...nomes.map((n) => [n])];
+  while (valores.length < atual.linhas) valores.push([""]);
+  const j = await enviar(`${api}/values/${encodeURIComponent(`'${ABA_LISTA_REGULARIZADO}'!A1:A${valores.length}`)}?valueInputOption=RAW`, "PUT", { values: valores });
+  if (j.error) throw new Error("gravação da lista: " + j.error.message);
+  return nomes;
 }
 
 /* ----------------------------------------------------------- transcrições (aba oculta TRANSCRICOES) */

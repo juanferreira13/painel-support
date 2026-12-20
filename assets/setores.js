@@ -76,6 +76,7 @@
       ordemPadrao: "protocoloSga", ordemCrescente: true,   // lista em ordem de protocolo do SGA
       pulosProtocolo: true,   // cartão e selo dos pulos na sequência de protocolos (ONLINE/NOTIFICADO)
       semPorStatus: true,   // não mostra "Por status (SGA)" — a matriz SIGA×SGA já cobre
+      matrizLarga: true,    // a matriz SIGA×SGA ocupa a largura toda
       porTarefa: true,      // troca o gráfico "Por cidade" por "Por tarefa"
       // campos editáveis (preenchimento) — refletem PARTICIPAÇÃO, OBSERVAÇÃO + acompanhamento
       campos: [
@@ -127,6 +128,7 @@
       dataCampo: "dataEvento",   // filtro de período dos reguladores = DATA EVENTO (coluna AA do SGA)
       analistaCampo: "reguladorAnalista",    // regulador analista (casado por ID EXTERNO no integrador)
       temMatriz: true,
+      graficosOcultos: ["especiais", "status"],   // sem status exclusivos e sem por status (SGA)
       soSetorProprio: true,   // BI considera só processos ainda no setor reguladores (setor atual no SIGA); os que migraram ficam na planilha mas saem do BI
 
       // Etapa da vistoria inicial: engloba várias tarefas. Casamento tolerante
@@ -140,6 +142,8 @@
           ["NECESSIDADE DE CARRO RESERVA", "Analisar carro reserva"],
         ],
       },
+      // tarefas que são a mesma com nomes diferentes no SIGA (sem acento, em maiúsculas -> nome no filtro e nos cards)
+      tarefasIguais: { "VERIFICAR PENDENCIA": "Verificar Pendência na Regulação", "VERIFICAR PENDENCIA NA REGULACAO": "Verificar Pendência na Regulação" },
       ordemPadrao: "diasAtrasoSiga",   // lista ordena por dias em atraso SIGA (não pela data de abertura)
       // único setor que mantém preenchimento (os demais atualizam só o SGA).
       // Fase 2: só a Data da Vistoria Inicial — é o único campo sem lugar no SGA e
@@ -160,12 +164,14 @@
         { rot: "Cidade", key: "cidade", classe: "fixo" },
         { rot: "Oficina", key: "oficina" },
         { rot: "Vistoria inicial", key: "dataRegulagem", classe: "fixo", tipo: "data", editavel: true },
-        { rot: "Responsável pela vistoria", key: "responsavelVistoria" },
+        // só aparecem com esta tarefa no filtro; dois cliques no nome abrem a janela para preencher os dois (aba BASE VISTORIA INICIAL, colunas D e E)
+        { rot: "Regularizado por", key: "regularizadoPor", classe: "fixo", editavel: "lista", soComTarefa: "Verificar Pendência na Regulação" },
+        { rot: "Data regularização", key: "dataRegularizacao", classe: "fixo", tipo: "data", soComTarefa: "Verificar Pendência na Regulação" },
         { rot: "DATA AUTORIZADO", key: "dataAutorizado", classe: "fixo", tipo: "data" },
         { rot: "Dias atraso SIGA", key: "diasAtrasoSiga", classe: "num" },
         { rot: "Dias úteis autoriz.", key: "diasUteisAutorizado", classe: "num" },
         { rot: "Classif. negativa", key: "classif" },
-        { rot: "Mês ref.", key: "mesReferencia", classe: "fixo" },
+        { rot: "Mês ref.", key: "competencia", classe: "fixo", tipo: "mes" },
         COL_SIGA, COL_SGA,
       ],
     },
@@ -226,7 +232,92 @@
     },
   };
 
+  // Dashboards de comissão (desenhados por comissao.js; cálculo em api/_comissao.js)
+  Object.assign(GS.SETORES, {
+    "comissao-analistas": {
+      chave: "comissao-analistas", comissao: "analistas", rotulo: "Comissão Analistas", etiqueta: "Comissão", icone: "dinheiro",
+      tituloDash: "Comissão dos analistas",
+      ledeDash: "Comissão de cada analista por mês: eventos pela data do comunicado, divisão dos eventos de quem ainda não tem direito e vistorias.",
+      ordemPadrao: "dataComunicado",
+      colunas: [
+        { rot: "Protocolo SGA", key: "protocoloSga", classe: "fixo" },
+        { rot: "Nome", key: "nome" },
+        { rot: "Placa", key: "placa", classe: "fixo" },
+        { rot: "Tipo de evento", key: "cobertura", classe: "fixo" },
+        { rot: "Evento", key: "evento", classe: "fixo" },
+        { rot: "Analista", key: "analista" },
+        { rot: "Status SGA", key: "statusSga", classe: "fixo" },
+        { rot: "Data do comunicado", key: "dataComunicado", classe: "fixo", tipo: "data" },
+      ],
+    },
+    "comissao-reguladores": {
+      chave: "comissao-reguladores", comissao: "reguladores", rotulo: "Comissão Reguladores", etiqueta: "Comissão", icone: "dinheiro",
+      tituloDash: "Comissão dos reguladores",
+      ledeDash: "Comissão de cada regulador por mês, pela quantidade de vistorias presenciais realizadas.",
+      colunas: [],
+    },
+  });
+
+  /* De onde vem cada filtro dos dashboards: texto do "?" ao lado do nome do filtro. Cada fonte = planilha, aba,
+     campo (título da coluna) e letra da coluna; "quando" separa as fontes do mesmo filtro. Se uma coluna mudar de
+     lugar na planilha o painel continua achando pelo título, mas a letra precisa ser corrigida aqui. */
+  const GERENCIAL = "GERENCIAL SINISTRO v2";
+  const fonteDe = (aba, planilha = GERENCIAL) => (campo, coluna, quando) => ({ planilha, aba, campo, coluna, quando });
+  const SGA = fonteDe("SGA"), INTEGRACAO = fonteDe("INTEGRAÇÃO");
+  const ABERTOS = "Processos abertos no SIGA", DEMAIS = "Demais processos";
+  const DATAS = {
+    dataComunicado: SGA("DATA COMUNICADO EVENTO", "K", "Data comunicado"),
+    dataAutorizado: SGA("DATA DA AUTORIZACAO", "M", "Data autorização"),
+    dataEvento: SGA("DATA EVENTO", "AA", "Data evento"),
+  };
+  const FONTES = {
+    setor: { de: [fonteDe("TAREFAS")("SETOR", "B")], obs: "O setor é achado pela tarefa do processo (aba INTEGRAÇÃO, coluna X). Sem processo aberto no SIGA, aparece SEM SETOR SIGA; os negados entram em ANALISTAS ou VIDROS." },
+    fsiga: { de: [INTEGRACAO("STATUS SIGA", "F", "Abertos no SIGA, negados e fila de entrada"), SGA("STATUS SIGA", "AK", "Processos encerrados")] },
+    fsga: { de: [SGA("STATUS SGA", "S")], obs: "Os processos em EXCLUIR só aparecem quando essa opção é marcada." },
+    cobertura: { de: [INTEGRACAO("Cobertura", "J", ABERTOS), SGA("TIPO EVENTO", "B", DEMAIS)] },
+    evento: { de: [INTEGRACAO("EVENTO SIGA", "AC", ABERTOS), SGA("MOTIVO EVENTO", "C", DEMAIS)] },
+    competencia: { de: [SGA("COMPETENCIA", "AJ")] },
+    cidade: { de: [SGA("ASSOCIADO CIDADE", "F")] },
+    uf: { de: [SGA("ASSOCIADO ESTADO", "G")] },
+    tarefa: { de: [INTEGRACAO("TAREFA SIGA", "X")], obs: "Só os processos abertos no SIGA têm tarefa." },
+    oficina: { de: [fonteDe("OFICINAS")("Nome fantasia", "B", "Oficina com cadastro"), SGA("NOME FANTASIA OFICINA", "U", "Sem cadastro"), INTEGRACAO("Oficina", "S", "Sem cadastro e em branco no SGA")],
+      obs: "O cadastro é achado pelo CNPJ da oficina (aba SGA, coluna W)." },
+    reguladorAnalista: { de: [fonteDe("REGULADORES", "REGULADORES v2")("REGULADOR ANALISTA ou ID EXTERNO", "AP, AX ou AU", "Processos do setor Reguladores"),
+      fonteDe("BASE REGULADOR ANALISTA")("REGULADOR ANALISTA", "B", "Se estiver em branco"), SGA("ID EXTERNO", "AD", "Demais processos")] },
+    busca: { de: [INTEGRACAO("Numero", "A", "Protocolo SIGA"), SGA("PROTOCOLO", "A", "Protocolo SGA"), SGA("NOME ASSOCIADO ou NOME TERCEIRO", "D ou H", "Nome e terceiro"), INTEGRACAO("Placa", "K", "Placa no SIGA"), SGA("PLACA ou PLACA TERCEIRO", "E ou I", "Placa no SGA")] },
+  };
+  const FONTES_PESSOA = {
+    analistas: { de: [SGA("ANALISTA RESPONSAVEL", "J")] },
+    reguladores: { de: [SGA("VISTORIADOR", "T")] },
+    consultores: { de: [fonteDe("OFICINAS")("Consultor Tecnico", "P", "Oficina com cadastro"), SGA("consultor tecnico", "V", "Oficina sem cadastro")], obs: "O cadastro é achado pelo CNPJ da oficina (aba SGA, coluna W)." },
+  };
+  const VISTORIAS = fonteDe("VISTORIA PRESENCIAL (uma por mês)", "ANALISTAS"), CONTA = "Só conta a vistoria com data realizada no mês da aba.";
+  const FONTES_COMISSAO = {
+    analistas: {
+      mes: { de: [SGA("DATA COMUNICADO EVENTO", "K", "Eventos"), VISTORIAS("DATA REALIZADA", "G", "Vistorias")], obs: CONTA },
+      pessoa: { de: [SGA("ANALISTA RESPONSAVEL", "J", "Eventos"), VISTORIAS("ANALISTA", "D", "Vistorias")], obs: "A data de admissão fica na aba COMISSÃO ADMISSÃO da planilha GERENCIAL SINISTRO v2." },
+      fsga: { de: [SGA("STATUS SGA", "S")], obs: "Vale o que está nesta coluna: arquivado, cancelado e excluir não entram na comissão; ARQUIVADO CONSIDERAR e CANCELADO CONSIDERAR entram." },
+    },
+    reguladores: {
+      mes: { de: [VISTORIAS("DATA REALIZADA", "G")], obs: CONTA },
+      pessoa: { de: [VISTORIAS("REGULADOR", "E"), SGA("VISTORIADOR", "T", "Nome completo")] },
+    },
+  };
+  GS.fonteFiltro = (cfg, id) => {
+    if (cfg.comissao) return FONTES_COMISSAO[cfg.comissao][id];
+    if (id === "pessoa") return FONTES_PESSOA[cfg.chave];
+    if (id === "dataCampo") return { de: Object.values(DATAS) };
+    if (id === "dataDe" || id === "dataAte") {
+      if (!cfg.dataCampo) return { de: Object.values(DATAS), obs: "Usa a data escolhida em “Data por”." };
+      const fonte = { de: [{ ...DATAS[cfg.dataCampo], quando: "" }] };
+      if (cfg.chave === "reguladores") fonte.obs = "Nos cards de análises o período usa a data da análise (aba SGA, coluna L); no de vistorias, a data da vistoria (aba BASE VISTORIA INICIAL, coluna C); e, no de regularizações, a data da regularização (mesma aba, coluna E). Com uma célula deles marcada, a lista mostra os processos dela.";
+      return fonte;
+    }
+    if (id === "tarefa" && cfg.etapa) return { ...FONTES.tarefa, obs: FONTES.tarefa.obs + " “" + cfg.etapa.rotulo + "” reúne vistoria inicial, comunicar autorização e analisar carro reserva. “Verificar Pendência na Regulação” inclui também “Verificar Pendencia”." };
+    return FONTES[id];
+  };
+
   GS.ORDEM_SETORES = ["analistas", "reguladores", "consultores"];        // setores com dashboard de equipe
   GS.ORDEM_PREENCHIMENTO = [];                                           // sem aba de preenchimento: a Data da Vistoria Inicial é editada no próprio dashboard dos reguladores
-  GS.DASH_ORDEM = ["sinistro", "analistas", "reguladores", "consultores"];   // ordem dos dashboards
+  GS.DASH_ORDEM = ["sinistro", "analistas", "reguladores", "consultores", "comissao-analistas", "comissao-reguladores"];   // ordem dos dashboards
 })();

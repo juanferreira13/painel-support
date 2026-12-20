@@ -26,9 +26,37 @@ hora a modificação da planilha no Drive naquele momento (`modifiedTime`, escop
 quando o integrador gravou. Para marcar uma hora à mão, preencha a coluna B e apague a C. Sem essa linha, o topo
 usa a modificação da planilha no Drive. Os dashboards consultam de novo a cada 30 segundos (cache de 30 segundos).
 
+Se uma leitura do Google ficar parada, o servidor pede de novo depois de alguns segundos e usa a resposta que chegar
+primeiro; sem resposta no limite, devolve erro e a tela mantém os últimos dados (`lerJson` em `api/_core.js`). Gravações
+nunca são repetidas.
+
 Ao lado, o "Último registro em" mostra a data do registro mais recente que entrou nas abas **SGA** (coluna
 DATA COMUNICADO EVENTO) e **INTEGRAÇÃO** (coluna Cadastro), e só delas (ver `ultimoRegistro` em `api/_core.js`).
 Datas depois de hoje são erro de digitação e ficam de fora. Ao passar o mouse, aparece a data de cada aba.
+
+### Comissão dos analistas e dos reguladores
+
+Dois dashboards à parte (`api/comissao.js`, regras em `api/_comissao.js`, tela em `assets/comissao.js`). A coordenação vê
+os dois; os analistas veem só **Comissão Analistas** e os reguladores só **Comissão Reguladores**, sem poder alterar.
+
+- **Analistas** — cada linha da aba SGA é um evento, contado no mês da DATA COMUNICADO EVENTO para o ANALISTA RESPONSAVEL.
+  Vale a coluna STATUS SGA dessa aba: arquivado, cancelado e EXCLUIR ficam fora; `ARQUIVADO CONSIDERAR` e `CANCELADO
+  CONSIDERAR` entram e aparecem sempre (colunas do quadro por evento), mesmo zerados no mês. Cada evento e cada
+  vistoria valem R$ 5,00. Tem direito quem completa 3 meses de casa até o último dia do mês; os eventos de quem ainda não
+  tem são divididos igualmente entre quem tem direito e teve evento no mês. Sem data de admissão, a pessoa fica sem cálculo.
+- Eventos e vistorias dos analistas dividem o mesmo quadro, nas abas **Por evento** e **Por vistoria**.
+- Evento sem ANALISTA RESPONSAVEL não entra na comissão e aparece num aviso, com a lista em "Ver eventos". O de status
+  `ONLINE` (entrada de novo processo) não vira aviso.
+- **Reguladores** — vistorias x R$ 30,00. A regra dos 3 meses não se aplica.
+- **Vistorias (dos dois)** — planilha ANALISTAS (`SHEET_VISTORIAS`, só leitura; `api/_vistorias.js`), uma aba "VISTORIA
+  PRESENCIAL" por mês; a do mês corrente não traz o mês no nome. Conta a linha com DATA REALIZADA no mês da aba, como nos
+  quadros da própria planilha; sem analista (ou regulador) ela não entra e aparece num aviso. Vistoria sem DATA REALIZADA
+  também não entra, sem aviso. O primeiro nome vira o nome
+  completo quando só uma pessoa da base tem aquele nome.
+
+A coordenação informa, edita ou apaga a data de admissão clicando nela, na tabela da comissão.
+O que ela digita fica na aba **COMISSÃO ADMISSÃO** da planilha gerencial, criada na primeira gravação. O integrador não
+mexe nela, então a atualização da base não apaga nada. O cálculo é refeito a cada abertura: se um status mudar no SGA, o mês antigo muda junto.
 
 ### Status fechados nos gráficos (cancelado/arquivado)
 
@@ -95,6 +123,7 @@ painel-sinistro/
     setores.js            config de cada setor (campos editáveis, colunas da lista)
     app.js                shell + roteador + telas de Início e Dashboards
     formulario.js         telas de Preenchimento (cartões editáveis + salvar)
+    comissao.js           dashboards de comissão (analistas e reguladores)
   vercel.json             cabeçalhos (noindex) — site estático, sem build
   .env.example            variáveis da etapa 2 (conexão com o Sheets)
 ```
