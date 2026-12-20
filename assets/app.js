@@ -26,14 +26,14 @@
       .campo-multi { position: relative; }
       .multi { position: relative; }
       .multi-botao { font: 400 13px var(--fonte); text-transform: none; letter-spacing: 0; color: var(--tinta);
-        background: #fff; border: 1px solid var(--eixo); border-radius: 18px; padding: 6px 28px 6px 12px; min-width: 120px;
+        background: var(--superficie); border: 1px solid var(--eixo); border-radius: 18px; padding: 6px 28px 6px 12px; min-width: 120px;
         max-width: 230px; height: 34px; cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         background-image: linear-gradient(45deg, transparent 50%, var(--mudo) 50%), linear-gradient(135deg, var(--mudo) 50%, transparent 50%);
         background-position: calc(100% - 15px) 15px, calc(100% - 10px) 15px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
       .multi-botao.ativo { border-color: var(--verde-600); color: var(--verde-700); font-weight: 600; }
       .multi-botao:focus-visible { outline: 2px solid var(--verde); outline-offset: 1px; }
       .multi-pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; min-width: 100%; max-width: 280px;
-        max-height: 320px; overflow: auto; background: #fff; border: 1px solid var(--eixo); border-radius: 12px;
+        max-height: 320px; overflow: auto; background: var(--superficie); border: 1px solid var(--eixo); border-radius: 12px;
         box-shadow: 0 10px 28px rgba(0,0,0,.16); padding: 6px; }
       .multi-pop[hidden] { display: none; }
       .multi-opc { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer;
@@ -278,7 +278,7 @@
       if (!grupo.itens.length) continue;   // não mostra grupo vazio (ex.: Preenchimento quando não há)
       if (grupo.rot) nav.append(el("div", { class: "grupo-rot" }, grupo.rot));
       for (const it of grupo.itens) {
-        const a = el("a", { class: "item", href: "#/" + it.rota, "data-rota": it.rota });
+        const a = el("a", { class: "item", href: "#/" + it.rota, "data-rota": it.rota, title: it.rotulo, "aria-label": it.rotulo });
         a.append(svgIcone(ICONES[it.icone], "#e4e3e2", 17), el("span", null, it.rotulo));
         nav.append(a);
       }
@@ -302,6 +302,22 @@
     abrir.addEventListener("click", () => document.body.classList.toggle("menu-aberto"));
     lateral.querySelector(".fechar-lat").addEventListener("click", fechar);
     document.querySelector(".sombra-menu").addEventListener("click", fechar);
+    // Tema claro/noturno: a preferência fica salva no navegador (a aplicação inicial está no <head> do index.html)
+    // Atualizar: pede ao dashboard aberto que confira novos dados (sem recarregar a página nem perder filtros)
+    document.getElementById("atualizar-agora").addEventListener("click", () => document.dispatchEvent(new Event("painel:atualizar")));
+    const botaoTema = document.getElementById("alternar-tema");
+    const aplicarTema = () => {
+      const escuro = document.documentElement.dataset.tema === "escuro";
+      botaoTema.textContent = escuro ? "Tema claro" : "Tema noturno";
+      botaoTema.setAttribute("aria-pressed", String(escuro));
+    };
+    botaoTema.addEventListener("click", () => {
+      const escuro = document.documentElement.dataset.tema !== "escuro";
+      if (escuro) document.documentElement.dataset.tema = "escuro"; else delete document.documentElement.dataset.tema;
+      try { localStorage.setItem("painel-tema", escuro ? "escuro" : "claro"); } catch (_) { /* navegador sem armazenamento */ }
+      aplicarTema();
+    });
+    aplicarTema();
   }
 
   function atualizarSeloFonte() {
@@ -586,6 +602,17 @@
      Com estado+ativoChave, "Outras" vira clicável: expande o gráfico com todas as categorias
      (cada uma clicável) e um "ver menos" para recolher. */
   const SENT_OUTRAS = "\u0000OUTRAS";
+  // Informações do cartão "Distribuição dos eventos" (seletor). "mes" e "modelo" têm desenho próprio.
+  const DIMENSOES_DIST = [["mes", "Eventos por mês"], ["setor", "Setor"], ["evento", "Tipo de evento"], ["marca", "Marca do veículo"],
+    ["modelo", "Modelo do veículo"], ["uf", "Estado (UF)"], ["cidade", "Cidade"], ["cooperativa", "Cooperativa"]];
+  const DIM_DIST = {
+    setor: { campo: (p) => p.setor, ordem: (d) => (d.listas.setores || []).slice(), chave: "setor" },
+    evento: { campo: (p) => p.evento || "", ordem: (d) => (d.listas.eventos || []).slice(), chave: "evento" },
+    marca: { campo: (p) => p.marca || "", ordem: (d) => (d.listas.marcas || []).slice(), chave: "marca" },
+    uf: { campo: (p) => p.uf || "", ordem: null, chave: "uf", limite: 14 },
+    cidade: { campo: (p) => p.cidade || "", ordem: null, chave: "cidade", limite: 12 },
+    cooperativa: { campo: (p) => p.cooperativa || "", ordem: (d) => (d.listas.cooperativas || []).slice(), chave: "cooperativa" },
+  };
   function barrasPorCampo(corpo, processos, campoFn, ordemFixa, aoClicar, estado, ativoChave, limite) {
     const n = new Map();
     for (const p of processos) { const k = campoFn(p); n.set(k, (n.get(k) || 0) + 1); }
@@ -1377,21 +1404,20 @@
       cards.tarefaOrc = cartao("", "Tarefa × Regulador orçamentista", "Processos em cada tarefa por orçamentista — sem finalizados/negados. Clique numa célula ou num total para filtrar.");
       grade.append(cards.tarefaOrc.c);
     } else { // geral (sinistro)
-      cards.mes = cartao("sete", "Eventos por mês", "Pela competência (coluna AJ do SGA: mês do comunicado). Clique para filtrar.");
-      cards.setor = cartao("cinco", "Por setor", "Distribuição dos eventos entre os setores. Clique para filtrar.");
-      cards.evento = cartao("cinco", "Por evento", "Tipo de evento do sinistro. Clique para filtrar.");
-      cards.marca = cartao("cinco", "Por marca do veículo", "Clique para filtrar.");
-      cards.modelo = cartao("cinco", "Por modelo do veículo", "Clique num modelo para filtrar e ver as versões.");
-      cards.estado = cartao("cinco", "Por estado (UF)", "Distribuição por UF. Clique para filtrar.");
-      cards.cidade = cartao("sete", "Por cidade", "Principais cidades. Clique para filtrar.");
-      cards.coop = cartao("cinco", "Por cooperativa", "Distribuição por cooperativa. Clique para filtrar.");
+      // Um cartão só: o seletor troca a informação (mês, setor, evento, marca, modelo, UF, cidade, cooperativa).
+      cards.dist = cartao("distribuicao", "Distribuição dos eventos", "Escolha o que aparece no gráfico. Clique numa barra ou coluna para filtrar.");
+      const seletorDist = el("select", { class: "dist-seletor", "aria-label": "Informação do gráfico" });
+      for (const [v, r] of DIMENSOES_DIST) seletorDist.append(el("option", { value: v }, r));
+      seletorDist.value = estado.distDim || "mes";
+      seletorDist.addEventListener("change", () => { estado.distDim = seletorDist.value; atualizar(); });
+      const cabecaDist = el("div", { class: "dist-cabeca" });
+      cabecaDist.append(el("label", { class: "dist-rotulo" }, "Mostrar"), seletorDist);
+      cards.dist.c.insertBefore(cabecaDist, cards.dist.corpo);
       cards.matriz = cartao("", "Status no SIGA × status no SGA", "Quantos eventos em cada combinação (cancelados e arquivados agrupados). Clique em uma célula ou em um total para filtrar.");
       cards.motivos = cartao("sete", "Motivos de negativa", "Classificação dos eventos negados no SIGA ou no SGA.");
       // "Só vidros": filtra TODO o painel (lista + gráficos) para eventos de vidros.
-      togglVidros(cards.marca.c);
-      togglVidros(cards.modelo.c);
-      grade.append(cards.mes.c, cards.setor.c, cards.evento.c, cards.marca.c, cards.modelo.c,
-                   cards.estado.c, cards.cidade.c, cards.coop.c, cards.motivos.c, cards.matriz.c);
+      togglVidros(cards.dist.c);
+      grade.append(cards.dist.c, cards.motivos.c, cards.matriz.c);
     }
     function togglVidros(card) {
       const t = el("div", { class: "alternar-dim", role: "group", "aria-label": "Filtrar por vidros" });
@@ -1575,18 +1601,20 @@
           G.matriz(comRolagem(cards.tarefaOrc), base, (p) => tarefaBI(p, cfg), (p) => pessoaDe(p, cfg), m.clicar, "Tarefa", "Orçamentista", m.ativa, { totalGeral: true });
         }
       } else { // geral (sinistro)
-        const eixo = [...new Set(linhas.map((p) => p.competencia).filter(Boolean))].sort();
-        const conta = new Map(); for (const p of linhas) conta.set(p.competencia, (conta.get(p.competencia) || 0) + 1);
-        G.colunasMes(cards.mes.corpo, eixo, conta, (k) => [mesRotulo(k)], (k) => { alterna(estado.competencia, k); sincFiltros(); atualizar(); }, estado.competencia);
-        barrasPorCampo(cards.setor.corpo, linhas, (p) => p.setor, (dados.listas.setores || []).slice(), (k) => { alterna(estado.setor, k); sincFiltros(); atualizar(); }, estado, "setor");
-        const togFiltro = (chave) => (k) => { alterna(estado[chave], k); sincFiltros(); atualizar(); };
-        barrasPorCampo(cards.evento.corpo, linhas, (p) => p.evento || "", (dados.listas.eventos || []).slice(), togFiltro("evento"), estado, "evento");
-        // marca e modelo: "Só vidros" já filtra todo o painel (linhas), então usam linhas direto
-        barrasPorCampo(cards.marca.corpo, linhas, (p) => p.marca || "", (dados.listas.marcas || []).slice(), togFiltro("marca"), estado, "marca");
-        modeloVeiculo(cards.modelo.corpo, linhas, estado, atualizar, sincFiltros);
-        barrasPorCampo(cards.estado.corpo, linhas, (p) => p.uf || "", null, togFiltro("uf"), estado, "uf", 14);
-        barrasPorCampo(cards.cidade.corpo, linhas, (p) => p.cidade || "", null, togFiltro("cidade"), estado, "cidade", 12);
-        barrasPorCampo(cards.coop.corpo, linhas, (p) => p.cooperativa || "", (dados.listas.cooperativas || []).slice(), togFiltro("cooperativa"), estado, "cooperativa");
+        // "Distribuição dos eventos": desenha só a informação escolhida no seletor (estado.distDim)
+        const corpoDist = cards.dist.corpo;
+        const dim = estado.distDim || "mes";
+        if (dim === "mes") {
+          const eixo = [...new Set(linhas.map((p) => p.competencia).filter(Boolean))].sort();
+          const conta = new Map(); for (const p of linhas) conta.set(p.competencia, (conta.get(p.competencia) || 0) + 1);
+          G.colunasMes(corpoDist, eixo, conta, (k) => [mesRotulo(k)], (k) => { alterna(estado.competencia, k); sincFiltros(); atualizar(); }, estado.competencia);
+        } else if (dim === "modelo") {
+          // "Só vidros" já filtra todo o painel (linhas), então usa linhas direto
+          modeloVeiculo(corpoDist, linhas, estado, atualizar, sincFiltros);
+        } else {
+          const d = DIM_DIST[dim];
+          barrasPorCampo(corpoDist, linhas, d.campo, d.ordem ? d.ordem(dados) : null, (k) => { alterna(estado[d.chave], k); sincFiltros(); atualizar(); }, estado, d.chave, d.limite);
+        }
         matrizStatusAgrupada(comRolagem(cards.matriz), linhasStatus);
         motivosNegativa(cards.motivos.corpo, linhas, estado, (k) => { alterna(estado.motivoNeg, k); sincFiltros(); atualizar(); });
       }
@@ -1647,7 +1675,8 @@
     const intervalo = setInterval(consultarAtualizacoes, 30_000);
     const aoVoltar = () => { if (!document.hidden) consultarAtualizacoes(); };
     document.addEventListener("visibilitychange", aoVoltar);
-    pararAtualizacaoDashboard = () => { ativo = false; clearInterval(intervalo); document.removeEventListener("visibilitychange", aoVoltar); };
+    document.addEventListener("painel:atualizar", consultarAtualizacoes);
+    pararAtualizacaoDashboard = () => { ativo = false; clearInterval(intervalo); document.removeEventListener("visibilitychange", aoVoltar); document.removeEventListener("painel:atualizar", consultarAtualizacoes); };
   }
 
   function indicadorAlerta(chave, rotulo, linhas, estado, atualizar, icone, cor, notaBase) {

@@ -159,13 +159,18 @@
       const clicavel = aoClicar && v > 0;
       const selec = ativa && (Array.isArray(ativa) ? ativa.includes(k) : k === ativa);
       const grupo = svg("g", { class: "mes" + (selec ? " ativa" : ""), tabindex: "0", role: clicavel ? "button" : "img", "aria-label": `${mesRotulo(k)}: ${nf.format(v)}${clicavel ? ". Filtrar" : ""}` });
-      if (v > 0) grupo.append(svg("path", { class: "coluna", d: `M${cx - larg / 2},${m.t + ph} V${topo + r} Q${cx - larg / 2},${topo} ${cx - larg / 2 + r},${topo} H${cx + larg / 2 - r} Q${cx + larg / 2},${topo} ${cx + larg / 2},${topo + r} V${m.t + ph} Z` }));
+      if (v > 0) grupo.append(svg("path", { class: "coluna" + (k === maior ? " maximo" : ""), d: `M${cx - larg / 2},${m.t + ph} V${topo + r} Q${cx - larg / 2},${topo} ${cx - larg / 2 + r},${topo} H${cx + larg / 2 - r} Q${cx + larg / 2},${topo} ${cx + larg / 2},${topo + r} V${m.t + ph} Z` }));
       grupo.append(svg("rect", { class: "alvo", x: m.l + faixa * i, y: m.t, width: faixa, height: ph }));
       comDica(grupo, () => [nf.format(v) + " eventos", rotuloDica ? rotuloDica(k, v) : [mesRotulo(k)]]);
       if (clicavel) aoAtivar(grupo, () => aoClicar(k));
       g.append(grupo);
       if (i % cada === 0) g.append(svg("text", { x: cx, y: H - 10, "text-anchor": "middle" }, mesRotulo(k)));
-      if ((k === maior || i === eixo.length - 1) && v > 0) g.append(svg("text", { class: "valor", x: cx, y: topo - 6, "text-anchor": "middle" }, nf.format(v)));
+      // balão escuro na barra de maior valor; o rótulo da última barra segue como antes
+      if (v > 0 && k === maior) {
+        const txt = nf.format(v), bw = txt.length * 7.5 + 18, by = topo - 28 >= 2 ? topo - 28 : topo + 8;
+        g.append(svg("rect", { class: "balao", x: cx - bw / 2, y: by, width: bw, height: 20, rx: 10 }));
+        g.append(svg("text", { class: "balao-txt", x: cx, y: by + 14, "text-anchor": "middle" }, txt));
+      } else if (v > 0 && i === eixo.length - 1) g.append(svg("text", { class: "valor", x: cx, y: topo - 6, "text-anchor": "middle" }, nf.format(v)));
     });
     caixa.replaceChildren(g);
   }
