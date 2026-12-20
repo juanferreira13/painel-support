@@ -278,7 +278,7 @@
       if (!grupo.itens.length) continue;   // não mostra grupo vazio (ex.: Preenchimento quando não há)
       if (grupo.rot) nav.append(el("div", { class: "grupo-rot" }, grupo.rot));
       for (const it of grupo.itens) {
-        const a = el("a", { class: "item", href: "#/" + it.rota, "data-rota": it.rota });
+        const a = el("a", { class: "item", href: "#/" + it.rota, "data-rota": it.rota, title: it.rotulo, "aria-label": it.rotulo });
         a.append(svgIcone(ICONES[it.icone], "#e4e3e2", 17), el("span", null, it.rotulo));
         nav.append(a);
       }
