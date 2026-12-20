@@ -26,14 +26,14 @@
       .campo-multi { position: relative; }
       .multi { position: relative; }
       .multi-botao { font: 400 13px var(--fonte); text-transform: none; letter-spacing: 0; color: var(--tinta);
-        background: #fff; border: 1px solid var(--eixo); border-radius: 18px; padding: 6px 28px 6px 12px; min-width: 120px;
+        background: var(--superficie); border: 1px solid var(--eixo); border-radius: 18px; padding: 6px 28px 6px 12px; min-width: 120px;
         max-width: 230px; height: 34px; cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         background-image: linear-gradient(45deg, transparent 50%, var(--mudo) 50%), linear-gradient(135deg, var(--mudo) 50%, transparent 50%);
         background-position: calc(100% - 15px) 15px, calc(100% - 10px) 15px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
       .multi-botao.ativo { border-color: var(--verde-600); color: var(--verde-700); font-weight: 600; }
       .multi-botao:focus-visible { outline: 2px solid var(--verde); outline-offset: 1px; }
       .multi-pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; min-width: 100%; max-width: 280px;
-        max-height: 320px; overflow: auto; background: #fff; border: 1px solid var(--eixo); border-radius: 12px;
+        max-height: 320px; overflow: auto; background: var(--superficie); border: 1px solid var(--eixo); border-radius: 12px;
         box-shadow: 0 10px 28px rgba(0,0,0,.16); padding: 6px; }
       .multi-pop[hidden] { display: none; }
       .multi-opc { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer;
@@ -302,6 +302,20 @@
     abrir.addEventListener("click", () => document.body.classList.toggle("menu-aberto"));
     lateral.querySelector(".fechar-lat").addEventListener("click", fechar);
     document.querySelector(".sombra-menu").addEventListener("click", fechar);
+    // Tema claro/noturno: a preferência fica salva no navegador (a aplicação inicial está no <head> do index.html)
+    const botaoTema = document.getElementById("alternar-tema");
+    const aplicarTema = () => {
+      const escuro = document.documentElement.dataset.tema === "escuro";
+      botaoTema.textContent = escuro ? "Tema claro" : "Tema noturno";
+      botaoTema.setAttribute("aria-pressed", String(escuro));
+    };
+    botaoTema.addEventListener("click", () => {
+      const escuro = document.documentElement.dataset.tema !== "escuro";
+      if (escuro) document.documentElement.dataset.tema = "escuro"; else delete document.documentElement.dataset.tema;
+      try { localStorage.setItem("painel-tema", escuro ? "escuro" : "claro"); } catch (_) { /* navegador sem armazenamento */ }
+      aplicarTema();
+    });
+    aplicarTema();
   }
 
   function atualizarSeloFonte() {
