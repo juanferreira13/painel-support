@@ -490,22 +490,24 @@ footer.rodape b { color: #fff; font-weight: 600; }
 
 /* ----------------------------------------------------------------- faixa de atraso (destaque) */
 .faixa-atraso { margin-top: 14px; }
-.faixa-atraso .fa { display: flex; align-items: center; justify-content: space-between; gap: 14px 20px; flex-wrap: wrap;
-  background: linear-gradient(135deg, #d6433f, #b62f2f); color: #fff; border-radius: 16px; padding: 15px 20px;
+/* texto (título, setor, chips) à esquerda e o botão centralizado à direita; os chips quebram linha sem empurrar o botão */
+.faixa-atraso .fa { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px 28px;
+  background: linear-gradient(135deg, #d6433f, #b62f2f); color: #fff; border-radius: 16px; padding: 20px 26px;
   box-shadow: 0 12px 30px rgba(190, 47, 47, .24); }
-.faixa-atraso .fa-esq { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
+.faixa-atraso .fa-esq { display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
 .faixa-atraso .fa-esq > svg { flex: none; margin-top: 2px; }
 .faixa-atraso .fa-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .faixa-atraso .fa-txt b { font-size: 18px; font-weight: 700; line-height: 1.2; }
 .faixa-atraso .fa-txt > span { font-size: 13px; color: rgba(255, 255, 255, .92); }
-.faixa-atraso .fa-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.faixa-atraso .fa-chips { display: flex; gap: 8px 8px; flex-wrap: wrap; margin-top: 12px; }
 .faixa-atraso .fa-chip { display: inline-flex; align-items: center; gap: 7px; background: rgba(255, 255, 255, .16);
-  border: 1px solid rgba(255, 255, 255, .3); color: #fff; border-radius: 50px; padding: 4px 12px; cursor: pointer; font: 500 12px var(--fonte); }
+  border: 1px solid rgba(255, 255, 255, .3); color: #fff; border-radius: 50px; padding: 5px 13px; cursor: pointer; font: 500 12px var(--fonte); }
 .faixa-atraso .fa-chip:hover, .faixa-atraso .fa-chip:focus-visible { background: rgba(255, 255, 255, .28); outline: 2px solid #fff; outline-offset: 1px; }
 .faixa-atraso .fa-chip span { font-variant-numeric: tabular-nums; font-weight: 700; }
 .faixa-atraso .fa-btn { flex: none; background: #fff; color: #b02e2e; border: 0; cursor: pointer; font: 600 13px var(--fonte);
-  padding: 9px 18px; border-radius: 50px 50px 0 50px; white-space: nowrap; }
+  padding: 10px 22px; border-radius: 50px 50px 0 50px; white-space: nowrap; }
 .faixa-atraso .fa-btn:hover, .faixa-atraso .fa-btn:focus-visible { background: #fff2f2; outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 640px) { .faixa-atraso .fa { grid-template-columns: 1fr; padding: 18px; } .faixa-atraso .fa-btn { width: 100%; text-align: center; } }
 
 /* alternador no canto do cartão (dimensão do regulador / só vidros) */
 .cartao.com-alternar { position: relative; }
