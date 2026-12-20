@@ -22,7 +22,7 @@
   --plano: #f2f3ef;
   --superficie: #ffffff;
   --borda: #e3e3df;        /* bordas discretas (campos, tabelas) */
-  --sombra: 0 6px 18px rgba(55, 52, 53, .06);   /* sombra suave dos cartões */
+  --sombra: 0 10px 30px rgba(55, 52, 53, .07);   /* sombra suave dos cartões */
   --bom: #0ca30c; --aviso: #fab219; --serio: #ec835a; --critico: #d03b3b;
   --fonte: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --lateral-larg: 84px;   /* barra de ícones; nomes aparecem ao passar o mouse e nas telas estreitas */
@@ -208,7 +208,7 @@ a.cartao-nav .tags span { font-size: 10.5px; letter-spacing: .4px; text-transfor
 /* ----------------------------------------------------------------- indicadores */
 .conteudo-sec { padding-top: 24px; }
 .indicadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 18px; }
-.indicador { background: var(--superficie); border-radius: 20px; padding: 14px 16px 12px; border-top: 2px solid var(--verde); box-shadow: var(--sombra); }
+.indicador { background: var(--superficie); border-radius: 28px; padding: 14px 16px 12px; border-top: 2px solid var(--verde); box-shadow: var(--sombra); }
 /* KPIs com a mesma hierarquia: rótulo (até 2 linhas), número grande e uma linha de nota, na mesma altura */
 .indicadores:not(.uma-linha) .indicador { min-height: 118px; display: flex; flex-direction: column; }
 .indicador .rotulo { font-size: 12.5px; line-height: 1.35; color: var(--tinta-2); display: flex; align-items: flex-start; gap: 6px; min-height: 2.7em; }
@@ -234,7 +234,7 @@ button.indicador.ativo { box-shadow: 0 0 0 2px var(--verde-600); }
 
 /* ----------------------------------------------------------------- grade de cartões */
 .grade { display: grid; grid-template-columns: repeat(12, 1fr); gap: 18px; }
-.cartao { background: var(--superficie); border-radius: 24px; padding: 18px 20px 20px; grid-column: span 12; min-width: 0; box-shadow: var(--sombra); }
+.cartao { background: var(--superficie); border-radius: 32px; padding: 18px 20px 20px; grid-column: span 12; min-width: 0; box-shadow: var(--sombra); }
 @media (min-width: 1040px) {
   .cartao.metade { grid-column: span 6; } .cartao.sete { grid-column: span 7; } .cartao.cinco { grid-column: span 5; }
   .cartao.oito { grid-column: span 8; } .cartao.quatro { grid-column: span 4; }
@@ -255,6 +255,7 @@ button.indicador.ativo { box-shadow: 0 0 0 2px var(--verde-600); }
   border-radius: 18px; padding: 6px 12px; height: 34px; min-width: 220px; cursor: pointer; }
 .dist-seletor:focus-visible { outline: 2px solid var(--verde); outline-offset: 1px; border-color: var(--verde-600); }
 .cartao.distribuicao > div { max-width: 980px; }
+.cartao, .indicador { padding-top: 22px; }
 .cartao.distribuicao .vazio { padding: 24px 0; }
 
 /* ----------------------------------------------------------------- gráficos SVG */
