@@ -1690,22 +1690,15 @@
   function indicadores(linhas, cfg, dados, estado, atualizar) {
     estado._totalIndicadores = linhas.length;
     if (cfg.pessoaCampo === 'analista') {
-      const contagem = new Map();
+      // Sem os cards de status: a distribuição por status já está no gráfico "Por status (SGA)" e em "Status exclusivos do SGA".
       const proprios = dados.baseSga ? linhas : linhas.filter((p) => !p._analistasSGA);
-      for (const p of proprios) { const s = norm(p.statusSga) || 'Não informado'; contagem.set(s, (contagem.get(s) || 0) + 1); }
-      // EXCLUIR fica fora dos números, mas o indicador dele continua com a quantidade (seguindo os demais filtros).
-      const comExcluir = !pedeExcluir(estado);
-      if (comExcluir) {
-        const nEx = aplicarFiltros(dados.processos, cfg, dados, Object.assign({}, estado, { _comExclusivos: true })).filter((p) => ehExcluir(p) && (dados.baseSga || !p._analistasSGA)).length;
-        if (nEx) contagem.set("EXCLUIR", nEx);
-      }
       const alertas = [
         indicadorAlerta("semAnalista", "Sem analista", proprios.filter((p) => !norm(p.analista)), estado, atualizar, "info", "var(--serio)"),
         indicadorAlerta("soDivergente", "Status divergente", proprios.filter(divergente), estado, atualizar, "info", "var(--critico)"),
         indicadorAlerta("semParticipacao", "Sem participação", proprios.filter((p) => !(p.participacao > 0)), estado, atualizar, "dinheiro", "var(--critico)"),
         indicadorAlerta("semAutorizacao", "Vidros sem data de autorização", linhas.filter(semAutorizacaoVidros), estado, atualizar, "atraso", "var(--critico)"),
       ];
-      return [...[...contagem].sort((a, b) => b[1] - a[1]).map(([s, n]) => indicadorFixo(s, nf.format(n), comExcluir && s === "EXCLUIR" ? 'fora dos demais números' : 'processos no SGA', 'info')), ...alertas];
+      return alertas;
     }
     if (cfg.modelo === "pendencia") {
       const n = { "PREENCHER": 0, "ATRASADO": 0, "EM DIA": 0, "CONCLUÍDO": 0, "SEM TAREFA": 0 };
