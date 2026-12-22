@@ -66,12 +66,13 @@
       tituloDash: "Dashboard dos analistas",
       tituloForm: "Preenchimento — Analistas",
       aba: "ANALISTAS / VIDROS",
-      ledeDash: "Lista os processos do setor. Os de status ONLINE e NOTIFICADO aparecem em ordem de protocolo, com destaque quando a numeração pula.",
+      ledeDash: "Abre com a fila de entrada do SGA (status ONLINE e NOTIFICADO) em ordem de protocolo, com destaque quando a numeração pula. Use “Limpar filtros” para ver todos os processos.",
       ledeForm: "Informe a situação, a próxima ação e o prazo de cada processo. O que você muda fica marcado como não salvo até enviar.",
       pessoas: "analistas",
       modelo: "pendencia",      // PREENCHER / ATRASADO / EM DIA / CONCLUÍDO
       pessoaCampo: "analista",  // analista = ANALISTA RESPONSAVEL do SGA (vazio = "(sem analista)")
       dataCampo: "dataComunicado",   // filtro de período dos analistas = DATA COMUNICADO EVENTO
+      fsgaPadrao: ["ONLINE", "NOTIFICADO"],   // abre filtrado na fila de entrada do SGA
       ordemPadrao: "protocoloSga", ordemCrescente: true,   // lista em ordem de protocolo do SGA
       pulosProtocolo: true,   // cartão e selo dos pulos na sequência de protocolos (ONLINE/NOTIFICADO)
       semPorStatus: true,   // não mostra "Por status (SGA)" — a matriz SIGA×SGA já cobre
