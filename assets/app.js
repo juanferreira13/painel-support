@@ -735,6 +735,8 @@
   // `w` é o container onde cada campo é anexado; os controles ficam em `estado._multi[id]`.
   // Devolve `campoMulti` (cria um campo) e `fecharPopovers` (fecha os popovers abertos).
   // `ajudaDe(id)` (opcional) devolve de onde vem a informação do filtro; com ela o nome do campo ganha um "?".
+  // chave de comparação de textos de classificação: sem acento, maiúsculas e pontuação viram espaço
+  const chaveSeg = (s) => GS.semAcento(String(s)).toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
   function criadorMulti(w, estado, aoMudar, ajudaDe) {
     garantirEstiloMulti();
     if (!estado._multi) estado._multi = {};
@@ -752,7 +754,7 @@
     }
     // `arr` é o array do estado, mutado no lugar; o 1º par ["", "Todos"] é só o rótulo do "sem filtro".
     // `aoAlterar` (opcional) roda a cada mudança, antes do aoMudar (ex.: Estado recompõe Cidade).
-    function campoMulti(id, rotulo, pares, arr, aoAlterar) {
+    function campoMulti(id, rotulo, pares, arr, aoAlterar, grupos) {
       const cx = el("div", { class: "multi" });
       const botao = el("button", { type: "button", class: "multi-botao", "aria-haspopup": "true", "aria-expanded": "false" });
       const lab = rotularCampo(id, rotulo, botao, "campo-multi");
@@ -765,6 +767,18 @@
       const limparOpc = el("button", { type: "button", class: "multi-limpar" }, "Limpar");
       limparOpc.addEventListener("click", () => { arr.length = 0; sincroniza(); if (aoAlterar) aoAlterar(); aoMudar(); });
       const acoesOpc = el("div", { class: "multi-acoes" }); acoesOpc.append(todosOpc, limparOpc);
+      // grupos (classificações): marca ou desmarca de uma vez as opções do grupo que existem nesta lista
+      for (const g of grupos || []) {
+        const bt = el("button", { type: "button", class: "multi-limpar", title: g.dica || g.rotulo }, g.rotulo);
+        bt.addEventListener("click", () => {
+          const membros = opcoesAtuais.map(([v]) => v).filter((v) => g.chaves.includes(chaveSeg(v)));
+          const tudo = membros.length > 0 && membros.every((v) => arr.includes(v));
+          if (tudo) { for (let i = arr.length - 1; i >= 0; i--) if (membros.includes(arr[i])) arr.splice(i, 1); }
+          else for (const v of membros) if (!arr.includes(v)) arr.push(v);
+          sincroniza(); if (aoAlterar) aoAlterar(); aoMudar();
+        });
+        acoesOpc.append(bt);
+      }
       pop.append(listaOpc, acoesOpc);
       let caixas = [];
       // Monta as caixas a partir dos pares. O 1º par é o rótulo "Todos/Todas" (sentinela "" ou "*");
@@ -2120,7 +2134,9 @@
     campoMulti("uf", "Estado", [["", "Todos"], ...distintos("uf").map((c) => [c, c])], estado.uf, atualizarCidades);
     campoMulti("consultor", "Consultor", [["", "Todos"], ...distintos("consultor").map((c) => [c, c])], estado.consultor);
     campoMulti("situacao", "Situação", [["", "Todas"], ...distintos("situacao").map((c) => [c, c])], estado.situacao);
-    campoMulti("segmento", "Segmento", [["", "Todos"], ...distintos("segmento").map((c) => [c, c])], estado.segmento);
+    campoMulti("segmento", "Segmento", [["", "Todos"], ...distintos("segmento").map((c) => [c, c])], estado.segmento, null, [
+      { rotulo: "Funilaria e pintura", dica: "Marca Funilaria, pintura e mecânica, Funilaria e pintura e Prestador – vidros (os que existirem na lista)",
+        chaves: ["FUNILARIA PINTURA E MECANICA", "FUNILARIA E PINTURA", "PRESTADOR VIDROS"] }]);
     // "Informação faltante" é um modo (campo único), não um atributo multivalorado.
     const campoSel = (rotulo, chave, pares) => {
       const lab = el("label", { class: "campo" }, rotulo);
