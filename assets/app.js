@@ -2072,7 +2072,7 @@
     await GS.DB.garantir();
     const todas = ((GS.DB.listas && GS.DB.listas.oficinas) || []).slice();
     // Filtros de valor são multivalorados (arrays, [] = sem filtro); "faltante" é um modo (string).
-    const estado = { busca: "", cidade: [], uf: [], consultor: [], situacao: [], faltante: "", ordem: "oficina", desc: false, pagina: 0, porPagina: 10, _multi: {} };
+    const estado = { busca: "", cidade: [], uf: [], consultor: [], situacao: [], segmento: [], faltante: "", ordem: "oficina", desc: false, pagina: 0, porPagina: 10, _multi: {} };
     const COLS = [
       { rot: "Razão social", key: "nome" }, { rot: "Nome fantasia", key: "fantasia" },
       { rot: "CNPJ/CPF", key: "cnpj" }, { rot: "Telefone", key: "telefone" }, { rot: "E-mail", key: "email" },
@@ -2120,6 +2120,7 @@
     campoMulti("uf", "Estado", [["", "Todos"], ...distintos("uf").map((c) => [c, c])], estado.uf, atualizarCidades);
     campoMulti("consultor", "Consultor", [["", "Todos"], ...distintos("consultor").map((c) => [c, c])], estado.consultor);
     campoMulti("situacao", "Situação", [["", "Todas"], ...distintos("situacao").map((c) => [c, c])], estado.situacao);
+    campoMulti("segmento", "Segmento", [["", "Todos"], ...distintos("segmento").map((c) => [c, c])], estado.segmento);
     // "Informação faltante" é um modo (campo único), não um atributo multivalorado.
     const campoSel = (rotulo, chave, pares) => {
       const lab = el("label", { class: "campo" }, rotulo);
@@ -2168,6 +2169,7 @@
         if (f("uf") && !casa(estado.uf, (o.uf || "").trim())) return false;
         if (f("consultor") && !casa(estado.consultor, (o.consultor || "").trim())) return false;
         if (f("situacao") && !casa(estado.situacao, (o.situacao || "").trim())) return false;
+        if (f("segmento") && !casa(estado.segmento, (o.segmento || "").trim())) return false;
         if (estado.faltante === "qualquer" && !CAMPOS_FALTANTES.some((c) => falta(o, c.key))) return false;
         if (estado.faltante && estado.faltante !== "qualquer" && !falta(o, estado.faltante)) return false;
         if (termo) { const alvo = GS.semAcento([o.oficina, o.nome, o.fantasia, o.cnpj, o.cidade, o.consultor].join(" ")); if (!alvo.includes(termo)) return false; }
